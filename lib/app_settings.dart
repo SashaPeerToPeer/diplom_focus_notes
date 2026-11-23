@@ -31,8 +31,13 @@ class AppSettings {
   factory AppSettings() => _singleton;
 
   AppSettings._internal() {
-    loadSettings();
+    _initialLoad = loadSettings();
   }
+
+  late final Future<void> _initialLoad;
+
+  /// Завершается, когда первая загрузка настроек из SharedPreferences закончена.
+  Future<void> ensureLoaded() => _initialLoad;
 
   // ───────── SharedPreferences keys ─────────
   static const String _kTemplatesKey = 'templates';

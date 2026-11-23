@@ -219,9 +219,15 @@ class IconScaleRoute extends PageRouteBuilder {
   );
 }
 
-void main() {
-
-
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Шаблоны должны быть загружены до первого показа, иначе на холодном
+  // старте createListOfLists() видит пустой список и заметки выходят пустыми.
+  try {
+    await AppSettings().ensureLoaded();
+  } catch (e) {
+    debugPrint('Не удалось загрузить настройки: $e');
+  }
   runApp(MyApp());
 }
 
@@ -291,6 +297,9 @@ class WelcomeScreen extends StatelessWidget {
             children: [
               CupertinoButton.filled(
                 onPressed: () {
+                  // Новый показ: забываем цифры, введённые в прошлый раз.
+                  first = 0;
+                  second = 0;
                   Navigator.of(context).pushReplacement(
                     CupertinoPageRoute(
                       builder: (context) => LockScreen(next: MyPageView()),
@@ -563,7 +572,11 @@ List<List<String>> createListOfLists(int noteNumber) {
   appSettings.selectedTemplates.forEach((template) {
     List<String> newList = [];
     newList.addAll(template.list);
-    if (newList.length >= noteNumber) {
+    if (newList.isEmpty) {
+      // Пустой список: подставлять некуда, но индексы должны совпадать
+      // с selectedTemplates, поэтому добавляем пустой список.
+      listOfLists.add(newList);
+    } else if (newList.length >= noteNumber) {
       newList[noteNumber - 1] = template.item; //Заміна у списку предмета за індексом
       listOfLists.add(newList);
     } else {
@@ -896,8 +909,9 @@ class Page3 extends BasePage {
                 final iconKey = GlobalKey();
                 return GestureDetector(
                   onTap: () {
-                    int? noteNumber = calculateNoteNumber(first, second);
-                    if (noteNumber != null && noteNumber >= 0) {
+                    final int noteNumber = calculateNoteNumber(first, second);
+                    // 0 — ни один свайп не попал в блок цифр: заметки не открываем.
+                    if (noteNumber > 0) {
                       List<List<String>> listOfLists = createListOfLists(noteNumber);
 
                       // Получаем позицию иконки на экране
