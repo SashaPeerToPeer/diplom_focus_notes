@@ -62,6 +62,9 @@ class FakeNoteSettings {
     }
   }
 
+  /// Ключ сортировки по дате (новые — с большим значением).
+  int get sortKey => DateTime(year, month, day).millisecondsSinceEpoch;
+
   String get displayDateToken {
     final dd = day.toString().padLeft(2, '0');
     final mm = month.toString().padLeft(2, '0');
@@ -257,3 +260,12 @@ const List<FakeNoteSettings> kBaseFakeNotes = [
     day: 25,
   ),
 ];
+
+const List<String> _monthNamesRu = [
+  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+];
+
+/// Название месяца 1..12 по-русски, для заголовков секций заметок.
+String monthNameRu(int month) =>
+    (month >= 1 && month <= 12) ? _monthNamesRu[month - 1] : 'Месяц';

@@ -14,36 +14,6 @@ String _notesCount(int n) {
   return '$n заметок';
 }
 
-String _monthNameRu(int month) {
-  switch (month) {
-    case 1:
-      return 'Январь';
-    case 2:
-      return 'Февраль';
-    case 3:
-      return 'Март';
-    case 4:
-      return 'Апрель';
-    case 5:
-      return 'Май';
-    case 6:
-      return 'Июнь';
-    case 7:
-      return 'Июль';
-    case 8:
-      return 'Август';
-    case 9:
-      return 'Сентябрь';
-    case 10:
-      return 'Октябрь';
-    case 11:
-      return 'Ноябрь';
-    case 12:
-      return 'Декабрь';
-    default:
-      return 'Месяц';
-  }
-}
 
 String _yy2(int year) => (year % 100).toString().padLeft(2, '0');
 
@@ -289,7 +259,6 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
     );
   }
 
-  int _sortKey(FakeNoteSettings n) => DateTime(n.year, n.month, n.day).millisecondsSinceEpoch;
 
   List<_NoteItem> _buildTemplatesAfter2(String dateToken) {
     final items = <_NoteItem>[];
@@ -326,7 +295,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
     final pinnedFakes = appSettings.fakeNotes
         .where((n) => n.pinned && n.year <= currentYear)
         .toList()
-      ..sort((a, b) => _sortKey(b).compareTo(_sortKey(a))); // новые выше
+      ..sort((a, b) => b.sortKey.compareTo(a.sortKey)); // новые выше
 
     // ✅ дата для 2 шаблонов в pinned:
     // если есть pinned — берём pinned[0] - 1 день, иначе fallback
@@ -398,10 +367,10 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
     }
 
     for (final m in currentYearByMonth.keys) {
-      currentYearByMonth[m]!.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      currentYearByMonth[m]!.sort((a, b) => b.sortKey.compareTo(a.sortKey));
     }
     for (final y in otherYears.keys) {
-      otherYears[y]!.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      otherYears[y]!.sort((a, b) => b.sortKey.compareTo(a.sortKey));
     }
 
     final monthsSortedDesc = currentYearByMonth.keys.toList()..sort((a, b) => b.compareTo(a));
@@ -518,7 +487,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
             hasLeading: false,
             header: Padding(
               padding: const EdgeInsets.only(left: 0, top: 10, bottom: 6),
-              child: Text(_monthNameRu(month), style: const TextStyle(fontSize: 24)),
+              child: Text(monthNameRu(month), style: const TextStyle(fontSize: 24)),
             ),
             children: children,
           ),

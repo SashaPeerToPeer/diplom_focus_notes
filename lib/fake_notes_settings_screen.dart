@@ -60,38 +60,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
     );
   }
 
-  int _sortKey(FakeNoteSettings n) => DateTime(n.year, n.month, n.day).millisecondsSinceEpoch;
 
-  String _monthNameRu(int month) {
-    switch (month) {
-      case 1:
-        return 'Январь';
-      case 2:
-        return 'Февраль';
-      case 3:
-        return 'Март';
-      case 4:
-        return 'Апрель';
-      case 5:
-        return 'Май';
-      case 6:
-        return 'Июнь';
-      case 7:
-        return 'Июль';
-      case 8:
-        return 'Август';
-      case 9:
-        return 'Сентябрь';
-      case 10:
-        return 'Октябрь';
-      case 11:
-        return 'Ноябрь';
-      case 12:
-        return 'Декабрь';
-      default:
-        return 'Месяц';
-    }
-  }
 
   void _pickCurrentYear() {
     final years = List<int>.generate(11, (i) => DateTime.now().year - 5 + i);
@@ -193,10 +162,10 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
     final others = all.where((n) => !n.pinned).toList();
 
     final pinnedNonFuture = pinnedAll.where((n) => n.year <= currentYear).toList()
-      ..sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      ..sort((a, b) => b.sortKey.compareTo(a.sortKey));
 
     final pinnedFuture = pinnedAll.where((n) => n.year > currentYear).toList()
-      ..sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      ..sort((a, b) => b.sortKey.compareTo(a.sortKey));
 
     final pinned = <FakeNoteSettings>[...pinnedNonFuture, ...pinnedFuture];
 
@@ -215,13 +184,13 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
     }
 
     // сортировки (новое выше)
-    futureNotes.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+    futureNotes.sort((a, b) => b.sortKey.compareTo(a.sortKey));
 
     for (final m in currentYearByMonth.keys) {
-      currentYearByMonth[m]!.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      currentYearByMonth[m]!.sort((a, b) => b.sortKey.compareTo(a.sortKey));
     }
     for (final y in otherYears.keys) {
-      otherYears[y]!.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
+      otherYears[y]!.sort((a, b) => b.sortKey.compareTo(a.sortKey));
     }
 
     final monthsSortedDesc = currentYearByMonth.keys.toList()..sort((a, b) => b.compareTo(a));
@@ -336,7 +305,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.only(left: 4, bottom: 8, top: 10),
-                              child: Text(_monthNameRu(m), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                              child: Text(monthNameRu(m), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                             ),
 
                             if (monthList.isNotEmpty) _noteTile(monthList.first, isFuture: false),

@@ -113,16 +113,7 @@ class AppSettings {
       // Если впервые/пусто — ставим базовые, но НЕ добавляем те, что пользователь ранее удалял
       fakeNotes = kBaseFakeNotes
           .where((n) => !_deletedBaseFakeIds.contains(n.id))
-          .map(
-            (n) => FakeNoteSettings(
-          n.id,
-          n.title,
-          List<String>.from(n.list),
-          year: n.year,
-          month: n.month,
-          day: n.day,
-        ),
-      )
+          .map(_copyOfBase)
           .toList();
 
       await _saveFakeNotesOnly();
@@ -135,16 +126,7 @@ class AppSettings {
       for (final base in kBaseFakeNotes) {
         if (_deletedBaseFakeIds.contains(base.id)) continue;
         if (!existingIds.contains(base.id)) {
-          fakeNotes.add(
-            FakeNoteSettings(
-              base.id,
-              base.title,
-              List<String>.from(base.list),
-              year: base.year,
-              month: base.month,
-              day: base.day,
-            ),
-          );
+          fakeNotes.add(_copyOfBase(base));
         }
       }
 
@@ -268,21 +250,15 @@ class AppSettings {
     _deletedBaseFakeIds.clear();
     await _saveDeletedBaseIdsOnly();
 
-    fakeNotes = kBaseFakeNotes
-        .map(
-          (n) => FakeNoteSettings(
-        n.id,
-        n.title,
-        List<String>.from(n.list),
-        year: n.year,
-        month: n.month,
-        day: n.day,
-      ),
-    )
-        .toList();
+    fakeNotes = kBaseFakeNotes.map(_copyOfBase).toList();
 
     await _saveFakeNotesOnly();
   }
+
+  /// Копия базовой заметки со своим списком.
+  /// Флаг pinned у копии сбрасывается — так было и до рефакторинга.
+  static FakeNoteSettings _copyOfBase(FakeNoteSettings n) =>
+      n.copyWith(list: List<String>.from(n.list), pinned: false);
 
   String generateFakeNoteId() => 'user_${DateTime.now().millisecondsSinceEpoch}';
 }

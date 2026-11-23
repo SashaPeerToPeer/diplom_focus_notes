@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
 import 'fake_notes_settings_screen.dart';
@@ -8,7 +7,7 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  _SettingsScreenState createState() => _SettingsScreenState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
@@ -17,7 +16,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    appSettings.loadSettings().then((_) => setState(() {}));
+    appSettings.loadSettings().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -33,7 +34,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.all(16.0),
             child: Column(
               children: [
-                // ✅ Панель "Фейковые заметки"
                 CupertinoButton(
                   color: CupertinoColors.systemGrey5,
                   onPressed: () async {
@@ -42,19 +42,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         builder: (_) => FakeNotesSettingsScreen(appSettings),
                       ),
                     );
-                    setState(() {});
+                    if (mounted) setState(() {});
                   },
                   child: const Text("Фейкові нотатки"),
                 ),
                 const SizedBox(height: 16),
 
-                // ── Шаблоны ──
                 for (int i = 0; i < appSettings.templates.length; i++)
                   Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     decoration: BoxDecoration(
                       color: appSettings.templates[i].selected
-                          ? CupertinoColors.systemGreen.withOpacity(0.3)
+                          ? CupertinoColors.systemGreen.withValues(alpha: 0.3)
                           : CupertinoColors.systemGrey6,
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -66,14 +65,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: [
                           CupertinoButton(
                             padding: EdgeInsets.zero,
-                            minSize: 0,
-                            onPressed: () => editTemplate(i),
+                            minimumSize: Size.zero,
+                            onPressed: () => _openForm(templateIndex: i),
                             child: const Icon(CupertinoIcons.pencil, color: CupertinoColors.activeBlue),
                           ),
                           CupertinoButton(
                             padding: EdgeInsets.zero,
-                            minSize: 0,
-                            onPressed: () => deleteTemplate(i),
+                            minimumSize: Size.zero,
+                            onPressed: () => _deleteTemplate(i),
                             child: const Icon(CupertinoIcons.delete, color: CupertinoColors.destructiveRed),
                           ),
                         ],
@@ -87,7 +86,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
 
                 CupertinoButton.filled(
-                  onPressed: addTemplate,
+                  onPressed: () => _openForm(),
                   child: const Text("Додати шаблон"),
                 ),
                 const SizedBox(height: 16),
@@ -106,159 +105,142 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void addTemplate() async {
+  /// Без [templateIndex] — новый шаблон, с ним — редактирование.
+  Future<void> _openForm({int? templateIndex}) async {
     final updated = await Navigator.of(context).push(
       CupertinoPageRoute(
-        builder: (context) => TemplateAddScreen(appSettings),
+        builder: (_) => TemplateFormScreen(appSettings, templateIndex: templateIndex),
       ),
     );
-
-    if (updated == true) setState(() {});
+    if (updated == true && mounted) setState(() {});
   }
 
-  void editTemplate(int index) async {
-    final itemController = TextEditingController(text: appSettings.templates[index].item);
-    final titleController = TextEditingController(text: appSettings.templates[index].title);
-    final listController = TextEditingController(text: appSettings.templates[index].list.join('\n'));
-
-    final updated = await Navigator.of(context).push(
-      CupertinoPageRoute(
-        builder: (context) =>
-            TemplateEditScreen(appSettings, index, itemController, titleController, listController),
-      ),
-    );
-
-    if (updated == true) setState(() {});
-  }
-
-  void deleteTemplate(int index) {
-    showCupertinoDialog(
-      context: context,
-      builder: (context) {
-        return CupertinoAlertDialog(
-          title: const Text("Видалити шаблон"),
-          content: Text("Ви впевнені, що хочете видалити ${appSettings.templates[index].title}?"),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text("Відміна"),
-            ),
-            CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () {
-                appSettings.templates.removeAt(index);
-                appSettings.saveSettings(context, "delete");
-                Navigator.of(context).pop();
-                setState(() {});
-              },
-              child: const Text("Видалити"),
-            ),
-          ],
-        );
+  void _deleteTemplate(int index) {
+    showDeleteTemplateDialog(
+      context,
+      title: appSettings.templates[index].title,
+      onConfirm: () {
+        appSettings.templates.removeAt(index);
+        appSettings.saveSettings(context, "delete");
+        setState(() {});
       },
     );
   }
 }
 
-class TemplateAddScreen extends StatefulWidget {
-  final AppSettings appSettings;
-  const TemplateAddScreen(this.appSettings, {super.key});
-
-  @override
-  _TemplateAddScreenState createState() => _TemplateAddScreenState();
+/// Диалог подтверждения удаления шаблона. [onConfirm] вызывается
+/// после закрытия диалога.
+void showDeleteTemplateDialog(
+  BuildContext context, {
+  String? title,
+  required VoidCallback onConfirm,
+}) {
+  showCupertinoDialog(
+    context: context,
+    builder: (dialogContext) {
+      return CupertinoAlertDialog(
+        title: const Text("Видалити шаблон"),
+        content: Text(
+          title == null
+              ? "Ви впевнені, що хочете видалити цей шаблон?"
+              : "Ви впевнені, що хочете видалити $title?",
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text("Відміна"),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              onConfirm();
+            },
+            child: const Text("Видалити"),
+          ),
+        ],
+      );
+    },
+  );
 }
 
-class _TemplateAddScreenState extends State<TemplateAddScreen> {
-  final TextEditingController itemController = TextEditingController();
-  final TextEditingController titleController = TextEditingController();
-  final TextEditingController listController = TextEditingController();
+/// Форма шаблона: создание (без [templateIndex]) или редактирование.
+class TemplateFormScreen extends StatefulWidget {
+  const TemplateFormScreen(this.appSettings, {this.templateIndex, super.key});
+
+  final AppSettings appSettings;
+  final int? templateIndex;
 
   @override
-  Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text("Додати шаблон"),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            children: [
-              CupertinoTextField(
-                controller: titleController,
-                placeholder: "Назва нотатки",
-                padding: const EdgeInsets.all(12),
-              ),
-              const SizedBox(height: 16),
-              CupertinoTextField(
-                controller: itemController,
-                placeholder: "Предмет",
-                padding: const EdgeInsets.all(12),
-              ),
-              const SizedBox(height: 16),
-              CupertinoTextField(
-                controller: listController,
-                placeholder: "Список (введіть значення, розділяючи символом перенесення рядка)",
-                maxLines: null,
-                padding: const EdgeInsets.all(12),
-              ),
-              const SizedBox(height: 16),
-              CupertinoButton.filled(
-                onPressed: saveTemplate,
-                child: const Text("Зберегти"),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  State<TemplateFormScreen> createState() => _TemplateFormScreenState();
+}
+
+class _TemplateFormScreenState extends State<TemplateFormScreen> {
+  late final TextEditingController _item;
+  late final TextEditingController _title;
+  late final TextEditingController _list;
+
+  bool get _isNew => widget.templateIndex == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final template = _isNew ? null : widget.appSettings.templates[widget.templateIndex!];
+    _item = TextEditingController(text: template?.item ?? '');
+    _title = TextEditingController(text: template?.title ?? '');
+    _list = TextEditingController(text: template?.list.join('\n') ?? '');
   }
 
-  void saveTemplate() {
-    final newTemplate = SettingsTemplate(
-      itemController.text,
-      titleController.text,
-      listController.text.split('\n'),
+  @override
+  void dispose() {
+    _item.dispose();
+    _title.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final templates = widget.appSettings.templates;
+    final updated = SettingsTemplate(
+      _item.text,
+      _title.text,
+      _list.text.split('\n'),
+      selected: _isNew ? false : templates[widget.templateIndex!].selected,
     );
 
-    widget.appSettings.templates.add(newTemplate);
-    widget.appSettings.saveSettings(context, "add");
+    if (_isNew) {
+      templates.add(updated);
+    } else {
+      templates[widget.templateIndex!] = updated;
+    }
+    widget.appSettings.saveSettings(context, _isNew ? "add" : "edit");
     Navigator.of(context).pop(true);
   }
-}
 
-class TemplateEditScreen extends StatefulWidget {
-  final AppSettings appSettings;
-  final int templateIndex;
-  final TextEditingController itemController;
-  final TextEditingController titleController;
-  final TextEditingController listController;
+  void _delete() {
+    showDeleteTemplateDialog(
+      context,
+      onConfirm: () {
+        widget.appSettings.templates.removeAt(widget.templateIndex!);
+        widget.appSettings.saveSettings(context, "delete");
+        Navigator.of(context).pop(true);
+      },
+    );
+  }
 
-  const TemplateEditScreen(
-      this.appSettings,
-      this.templateIndex,
-      this.itemController,
-      this.titleController,
-      this.listController, {
-        super.key,
-      });
-
-  @override
-  _TemplateEditScreenState createState() => _TemplateEditScreenState();
-}
-
-class _TemplateEditScreenState extends State<TemplateEditScreen> {
   @override
   Widget build(BuildContext context) {
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
-        middle: const Text("Редагувати шаблон"),
-        trailing: CupertinoButton(
-          padding: EdgeInsets.zero,
-          minSize: 0,
-          onPressed: deleteTemplate,
-          child: const Icon(CupertinoIcons.delete, color: CupertinoColors.destructiveRed),
-        ),
+        middle: Text(_isNew ? "Додати шаблон" : "Редагувати шаблон"),
+        trailing: _isNew
+            ? null
+            : CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                onPressed: _delete,
+                child: const Icon(CupertinoIcons.delete, color: CupertinoColors.destructiveRed),
+              ),
       ),
       child: SafeArea(
         child: SingleChildScrollView(
@@ -266,73 +248,32 @@ class _TemplateEditScreenState extends State<TemplateEditScreen> {
           child: Column(
             children: [
               CupertinoTextField(
-                controller: widget.titleController,
+                controller: _title,
                 placeholder: "Назва нотатки",
                 padding: const EdgeInsets.all(12),
               ),
               const SizedBox(height: 16),
               CupertinoTextField(
-                controller: widget.itemController,
+                controller: _item,
                 placeholder: "Предмет",
                 padding: const EdgeInsets.all(12),
               ),
               const SizedBox(height: 16),
               CupertinoTextField(
-                controller: widget.listController,
+                controller: _list,
                 placeholder: "Список (введіть значення, розділяючи символом перенесення рядка)",
                 maxLines: null,
                 padding: const EdgeInsets.all(12),
               ),
               const SizedBox(height: 16),
               CupertinoButton.filled(
-                onPressed: saveTemplate,
+                onPressed: _save,
                 child: const Text("Зберегти"),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  void saveTemplate() {
-    final updatedTemplate = SettingsTemplate(
-      widget.itemController.text,
-      widget.titleController.text,
-      widget.listController.text.split('\n'),
-      selected: widget.appSettings.templates[widget.templateIndex].selected,
-    );
-
-    widget.appSettings.templates[widget.templateIndex] = updatedTemplate;
-    widget.appSettings.saveSettings(context, "edit");
-    Navigator.of(context).pop(true);
-  }
-
-  void deleteTemplate() {
-    showCupertinoDialog(
-      context: context,
-      builder: (context) {
-        return CupertinoAlertDialog(
-          title: const Text("Видалити шаблон"),
-          content: const Text("Ви впевнені, що хочете видалити цей шаблон?"),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text("Вiдмiна"),
-            ),
-            CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () {
-                widget.appSettings.templates.removeAt(widget.templateIndex);
-                widget.appSettings.saveSettings(context, "delete");
-                Navigator.of(context).pop();
-                Navigator.of(context).pop(true);
-              },
-              child: const Text("Видалити"),
-            ),
-          ],
-        );
-      },
     );
   }
 }
