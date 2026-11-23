@@ -402,7 +402,10 @@ class _MyPageViewState extends State<MyPageView> {
   }
 
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    // Системная кнопка «Назад» на Android не должна выкидывать из имитации.
+    return PopScope(
+      canPop: false,
+      child: CupertinoPageScaffold(
       child: GestureDetector(
           onHorizontalDragStart: (details) {
             _startX = details.localPosition.dx;
@@ -486,6 +489,7 @@ class _MyPageViewState extends State<MyPageView> {
               ),
             ],
           ),
+      ),
       ),
     );
   }
@@ -749,13 +753,19 @@ class Page1 extends BasePage {
         child: Column(
           children: [
             GestureDetector(
-              onVerticalDragStart: (details) {
-                Navigator.of(context).push(
-                  CupertinoPageRoute(
-                    builder: (context) => WelcomeScreen(),
-                  ),
-                );
-              },
+              // Выход из показа — только вертикальный свайп по верхней левой
+              // иконке (индекс 0, вне блока цифр). На остальных иконках
+              // диагональный свайп больше не может выкинуть на приветствие.
+              onVerticalDragStart: index == 0
+                  ? (details) {
+                      // Убираем домашний экран из стека, чтобы экраны
+                      // не копились от показа к показу.
+                      Navigator.of(context).pushAndRemoveUntil(
+                        CupertinoPageRoute(builder: (context) => WelcomeScreen()),
+                        (route) => false,
+                      );
+                    }
+                  : null,
               onHorizontalDragStart: (details) {
                 first = index;
                 nextPage();
