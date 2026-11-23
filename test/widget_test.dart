@@ -3,7 +3,7 @@ import 'package:untitled1/main.dart';
 
 void main() {
   testWidgets('приложение стартует с приветственного экрана', (tester) async {
-    await tester.pumpWidget(MyApp());
+    await tester.pumpWidget(const MyApp());
 
     expect(find.text('Почати показ'), findsOneWidget);
   });
