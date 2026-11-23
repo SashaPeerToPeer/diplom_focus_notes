@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_notes_defaults.dart';
+
+/// Самое большое число, которое можно ввести свайпами (две цифры).
+const int kMaxSpectatorNumber = 99;
 
 class SettingsTemplate {
   String item;
@@ -13,6 +18,32 @@ class SettingsTemplate {
 
   /// Стабильный ключ, чтобы сохранять выбор selected отдельно
   String get key => '$item|$title';
+
+  /// JSON, чтобы запятые в предмете, названии и пунктах списка
+  /// не ломали сохранение.
+  String encode() => jsonEncode({'item': item, 'title': title, 'list': list});
+
+  /// Читает и JSON, и старый формат «item,title,пункт,пункт,...».
+  static SettingsTemplate decode(String data) {
+    if (data.startsWith('{')) {
+      try {
+        final map = jsonDecode(data) as Map<String, dynamic>;
+        return SettingsTemplate(
+          map['item'] as String? ?? '',
+          map['title'] as String? ?? '',
+          (map['list'] as List<dynamic>? ?? const []).map((e) => '$e').toList(),
+        );
+      } on FormatException {
+        // не JSON — читаем как старый формат ниже
+      }
+    }
+    final parts = data.split(',');
+    return SettingsTemplate(
+      parts.isNotEmpty ? parts[0] : '',
+      parts.length > 1 ? parts[1] : '',
+      parts.length > 2 ? parts.sublist(2) : <String>[],
+    );
+  }
 }
 
 class AppSettings {
@@ -65,12 +96,7 @@ class AppSettings {
 
     if (templatesData != null) {
       templates = templatesData.map((data) {
-        final parts = data.split(',');
-        final item = parts.isNotEmpty ? parts[0] : '';
-        final title = parts.length > 1 ? parts[1] : '';
-        final list = parts.length > 2 ? parts.sublist(2) : <String>[];
-
-        final t = SettingsTemplate(item, title, list, selected: false);
+        final t = SettingsTemplate.decode(data);
         if (storedSelectedKeys.contains(t.key)) {
           t.selected = true;
         }
@@ -134,9 +160,7 @@ class AppSettings {
   Future<void> saveSettings(BuildContext context, String fromWhat) async {
     final prefs = await SharedPreferences.getInstance();
 
-    // сами шаблоны как раньше
-    final templatesData = templates.map((t) => '${t.item},${t.title},${t.list.join(',')}').toList();
-    await prefs.setStringList(_kTemplatesKey, templatesData);
+    await prefs.setStringList(_kTemplatesKey, templates.map((t) => t.encode()).toList());
 
     // отдельно сохраняем выбранные ключи
     final selectedKeys = templates.where((t) => t.selected).map((t) => t.key).toList();
@@ -144,53 +168,55 @@ class AppSettings {
 
     selectedTemplates = templates.where((t) => t.selected).toList();
 
-    // Твоя логика предупреждений (не трогаю)
-    if (fromWhat == "main") {
-      if (selectedTemplates.isNotEmpty) {
-        final int firstListLength = selectedTemplates[0].list.length;
-        final String firstListTitle = selectedTemplates[0].title;
+    if (fromWhat != "main") return;
 
-        for (final template in selectedTemplates) {
-          if (template.list.length != firstListLength) {
-            showCupertinoDialog(
-              context: context,
-              builder: (context) {
-                return CupertinoAlertDialog(
-                  title: const Text('Попередження'),
-                  content: Text(
-                    'Довжина списку ${template.item}"${template.title}" відрізняється $firstListTitle. '
-                        'Виберіть шаблони з однаковою довгою списків щоб уникнути помилок',
-                  ),
-                  actions: [
-                    CupertinoDialogAction(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('OK'),
-                    ),
-                  ],
-                );
-              },
-            );
-            break;
-          }
-        }
-      } else {
-        showCupertinoDialog(
-          context: context,
-          builder: (context) {
-            return CupertinoAlertDialog(
-              title: const Text('Попередження'),
-              content: const Text('Ви не вибрали жодного шаблону. Будуть показані лише фейкові нотатки'),
-              actions: [
-                CupertinoDialogAction(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('OK'),
-                ),
-              ],
-            );
-          },
+    final warnings = templateWarnings(selectedTemplates);
+    if (warnings.isEmpty || !context.mounted) return;
+
+    showCupertinoDialog(
+      context: context,
+      builder: (context) {
+        return CupertinoAlertDialog(
+          title: const Text('Предупреждение'),
+          content: Text(warnings.join('\n\n')),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
         );
-      }
+      },
+    );
+  }
+
+  /// Проблемы выбранных шаблонов, которые могут сорвать показ.
+  static List<String> templateWarnings(List<SettingsTemplate> selected) {
+    if (selected.isEmpty) {
+      return ['Не выбран ни один шаблон. Будут показаны только фейковые заметки.'];
     }
+
+    final warnings = <String>[];
+
+    final firstLength = selected.first.list.length;
+    final differs = selected.where((t) => t.list.length != firstLength).toList();
+    if (differs.isNotEmpty) {
+      warnings.add(
+        'Длина списка «${differs.first.title}» отличается от «${selected.first.title}». '
+        'Выберите шаблоны с одинаковой длиной списков.',
+      );
+    }
+
+    final short = selected.where((t) => t.list.length < kMaxSpectatorNumber).toList();
+    if (short.isNotEmpty) {
+      final names = short.map((t) => '«${t.title}» (${t.list.length})').join(', ');
+      warnings.add(
+        'В списках меньше $kMaxSpectatorNumber пунктов: $names. '
+        'Если зритель назовёт число больше длины списка, предмет встанет на последнее место.',
+      );
+    }
+
+    return warnings;
   }
 
   // ─────────────────────────────────────────────
