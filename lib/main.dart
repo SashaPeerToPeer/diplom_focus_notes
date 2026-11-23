@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'settings_screen.dart';
 import 'lock_screen.dart';
 import 'gallery_screen.dart';
+import 'trick_logic.dart';
 
 
 
@@ -498,99 +499,13 @@ class _MyPageViewState extends State<MyPageView> {
 int first = 0;
 int second = 0;
 
-int calculateNoteNumber(int firstIndex, int secondIndex) {
-  int? OneIndex;
-  int? TwoIndex;
-  int? finalIndex = 0;
-
-  // Обробка першого індексу
-  switch (firstIndex) {
-    case 13:
-    case 14:
-    case 15:
-      OneIndex = firstIndex - 12;
-      break;
-    case 17:
-    case 18:
-    case 19:
-      OneIndex = firstIndex - 13;
-      break;
-    case 21:
-    case 22:
-    case 23:
-      OneIndex = firstIndex - 14;
-      break;
-    default:
-      OneIndex  = -1;
-  }
-
-  // Обробка 2 індексу
-  switch (secondIndex) {
-    case 9:
-      TwoIndex = 0;
-      break;
-    case 13:
-    case 14:
-    case 15:
-      TwoIndex = secondIndex - 12;
-      break;
-    case 17:
-    case 18:
-    case 19:
-      TwoIndex = secondIndex - 13;
-      break;
-    case 21:
-    case 22:
-    case 23:
-      TwoIndex = secondIndex - 14;
-      break;
-    default:
-      TwoIndex = -1;
-  }
-
-  String OneString = OneIndex.toString();
-  String TwoString = TwoIndex.toString();
-
-  if (OneIndex > 0 && TwoIndex >= 0 ){
-    String resultString = OneString + TwoString;
-    int? finalIndex = int.tryParse(resultString);
-    if (finalIndex != null) {
-      return(finalIndex);
-    } else {
-      finalIndex = 0;
-    }
-
-  } else if (OneIndex < 0 && TwoIndex> 0 ){
-    return TwoIndex;
-
-  }
-
-
-  return finalIndex;
-} //обробляємо індекси іконок
-
+/// Списки выбранных шаблонов с предметом под номером зрителя.
+/// Порядок совпадает с AppSettings().selectedTemplates.
 List<List<String>> createListOfLists(int noteNumber) {
-  List<List<String>> listOfLists = []; // Створюємо пустий список для зберігання інших списків
-
-  AppSettings appSettings = AppSettings();
-  appSettings.selectedTemplates.forEach((template) {
-    List<String> newList = [];
-    newList.addAll(template.list);
-    if (newList.isEmpty) {
-      // Пустой список: подставлять некуда, но индексы должны совпадать
-      // с selectedTemplates, поэтому добавляем пустой список.
-      listOfLists.add(newList);
-    } else if (newList.length >= noteNumber) {
-      newList[noteNumber - 1] = template.item; //Заміна у списку предмета за індексом
-      listOfLists.add(newList);
-    } else {
-      newList[newList.length - 1] = template.item; //Додавання до кінця списку у разі перевищення індексу
-      listOfLists.add(newList);
-    }
-  });
-  print(listOfLists);
-
-  return listOfLists;
+  return AppSettings()
+      .selectedTemplates
+      .map((t) => forceItemIntoList(t.list, t.item, noteNumber))
+      .toList();
 }
 
 // Базовый класс для общих методов страниц

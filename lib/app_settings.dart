@@ -4,9 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_notes_defaults.dart';
-
-/// Самое большое число, которое можно ввести свайпами (две цифры).
-const int kMaxSpectatorNumber = 99;
+import 'trick_logic.dart';
 
 class SettingsTemplate {
   String item;
