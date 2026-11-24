@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
@@ -102,7 +103,10 @@ class MyPageView extends StatefulWidget {
 
 class _MyPageViewState extends State<MyPageView> {
   final PageController _pageController = PageController();
-  double _startX = 0;
+
+  /// Иконка, на которую сейчас опущен палец: (страница, индекс).
+  /// Становится цифрой, только если с неё начнётся листание.
+  ({int page, int index})? _touchedIcon;
 
   @override
   void initState() {
@@ -132,12 +136,30 @@ class _MyPageViewState extends State<MyPageView> {
     }
   }
 
-  void nextPage() {
-    _pageController.nextPage(duration: const Duration(milliseconds: 600), curve: Curves.ease);
-  }
+  void _onIconDown(int page, int index) => _touchedIcon = (page: page, index: index);
 
-  void previousPage() {
-    _pageController.previousPage(duration: const Duration(milliseconds: 600), curve: Curves.ease);
+  void _onIconUp() => _touchedIcon = null;
+
+  /// Страница сдвинулась под пальцем: если палец опустился на иконку
+  /// страницы с цифрами, эта иконка и есть цифра. Направление не важно —
+  /// повторный свайп просто перезаписывает цифру.
+  ///
+  /// Смотрим именно на движение (update / overscroll), а не на начало:
+  /// простое касание иконки Flutter тоже начинает «листание» с нулевым
+  /// сдвигом, и цифра записывалась бы от тапа.
+  bool _onScroll(ScrollNotification n) {
+    final touched = _touchedIcon;
+    final draggedByFinger = switch (n) {
+      ScrollUpdateNotification(:final dragDetails) => dragDetails != null && (n.scrollDelta ?? 0) != 0,
+      OverscrollNotification(:final dragDetails) => dragDetails != null,
+      _ => false,
+    };
+    if (draggedByFinger && touched != null) {
+      if (touched.page == 0) first = touched.index;
+      if (touched.page == 1) second = touched.index;
+      _touchedIcon = null;
+    }
+    return false;
   }
 
   @override
@@ -146,37 +168,38 @@ class _MyPageViewState extends State<MyPageView> {
     return PopScope(
       canPop: false,
       child: CupertinoPageScaffold(
-        child: GestureDetector(
-          onHorizontalDragStart: (details) => _startX = details.localPosition.dx,
-          onHorizontalDragUpdate: (details) {
-            final dx = details.localPosition.dx - _startX;
-            if (dx > 0) {
-              previousPage();
-            } else if (dx < 0) {
-              nextPage();
-            }
-          },
-          // Пока над экраном открывается приложение, он отдаляется,
-          // размывается и темнеет — см. LaunchBackdrop.
-          child: LaunchBackdropView(
-            background: Container(
-              decoration: const BoxDecoration(
-                image: DecorationImage(image: AssetImage(_background), fit: BoxFit.cover),
-              ),
+        // Пока над экраном открывается приложение, он отдаляется,
+        // размывается и темнеет — см. LaunchBackdrop.
+        child: LaunchBackdropView(
+          background: Container(
+            decoration: const BoxDecoration(
+              image: DecorationImage(image: AssetImage(_background), fit: BoxFit.cover),
             ),
-            foreground: Stack(
-              children: [
-                const _Dock(),
-                PageView(
-                  controller: _pageController,
-                  children: [
-                    Page1(nextPage: nextPage),
-                    Page2(nextPage: nextPage),
-                    const Page3(),
-                  ],
+          ),
+          foreground: Stack(
+            children: [
+              const _Dock(),
+              NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: ScrollConfiguration(
+                  // Листание мышью — для отладки в Chrome; на телефоне — пальцем.
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: PointerDeviceKind.values.toSet(),
+                  ),
+                  child: PageView(
+                    controller: _pageController,
+                    // Страница идёт за пальцем; на краях без пружины —
+                    // за первой и последней страницей пустоты нет.
+                    physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+                    children: [
+                      Page1(onIconDown: (i) => _onIconDown(0, i), onIconUp: _onIconUp),
+                      Page2(onIconDown: (i) => _onIconDown(1, i), onIconUp: _onIconUp),
+                      const Page3(),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -297,65 +320,72 @@ abstract class BasePage extends StatelessWidget {
   }
 }
 
-/// Первая страница: свайп с иконки задаёт первую цифру,
+/// Сообщает, что палец опустился на иконку / поднялся.
+/// [Listener] не участвует в разборе жестов, поэтому листанию не мешает.
+Widget _reportTouches(int index, ValueChanged<int> onDown, VoidCallback onUp, Widget child) {
+  return Listener(
+    onPointerDown: (_) => onDown(index),
+    onPointerUp: (_) => onUp(),
+    onPointerCancel: (_) => onUp(),
+    child: child,
+  );
+}
+
+/// Первая страница: свайп, начатый с иконки, задаёт первую цифру,
 /// «Фото» открывает галерею, свайп вниз по верхней левой иконке — выход.
 class Page1 extends BasePage {
-  const Page1({super.key, required this.nextPage}) : super(icons: _page1Icons);
+  const Page1({super.key, required this.onIconDown, required this.onIconUp}) : super(icons: _page1Icons);
 
-  final VoidCallback nextPage;
+  final ValueChanged<int> onIconDown;
+  final VoidCallback onIconUp;
 
   @override
   Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
     final isPhotos = icons[index].label == 'Фото';
 
-    return GestureDetector(
-      // Выход из показа — только вертикальный свайп по верхней левой
-      // иконке (индекс 0, вне блока цифр). На остальных иконках
-      // диагональный свайп не может выкинуть на приветствие.
-      onVerticalDragStart: index == 0
-          ? (_) {
-              // Убираем домашний экран из стека, чтобы экраны
-              // не копились от показа к показу.
-              Navigator.of(context).pushAndRemoveUntil(
-                CupertinoPageRoute(builder: (_) => const WelcomeScreen()),
-                (route) => false,
-              );
-            }
-          : null,
-      onHorizontalDragStart: (_) {
-        first = index;
-        nextPage();
-      },
-      onTap: () {
-        if (!isPhotos) return;
-        openFromIcon(
-          context,
-          iconKey: iconKey,
-          iconSize: iconSize,
-          iconAsset: icons[index].asset,
-          child: const GalleryScreen(),
-        );
-      },
-      child: icon,
+    return _reportTouches(
+      index,
+      onIconDown,
+      onIconUp,
+      GestureDetector(
+        // Выход из показа — только вертикальный свайп по верхней левой
+        // иконке (индекс 0, вне блока цифр). На остальных иконках
+        // диагональный свайп не может выкинуть на приветствие.
+        onVerticalDragStart: index == 0
+            ? (_) {
+                // Убираем домашний экран из стека, чтобы экраны
+                // не копились от показа к показу.
+                Navigator.of(context).pushAndRemoveUntil(
+                  CupertinoPageRoute(builder: (_) => const WelcomeScreen()),
+                  (route) => false,
+                );
+              }
+            : null,
+        onTap: isPhotos
+            ? () => openFromIcon(
+                  context,
+                  iconKey: iconKey,
+                  iconSize: iconSize,
+                  iconAsset: icons[index].asset,
+                  child: const GalleryScreen(),
+                )
+            : null,
+        child: icon,
+      ),
     );
   }
 }
 
-/// Вторая страница: свайп с иконки задаёт вторую цифру.
+/// Вторая страница: свайп, начатый с иконки, задаёт вторую цифру.
 class Page2 extends BasePage {
-  const Page2({super.key, required this.nextPage}) : super(icons: _page2Icons);
+  const Page2({super.key, required this.onIconDown, required this.onIconUp}) : super(icons: _page2Icons);
 
-  final VoidCallback nextPage;
+  final ValueChanged<int> onIconDown;
+  final VoidCallback onIconUp;
 
   @override
   Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
-    return GestureDetector(
-      onHorizontalDragStart: (_) {
-        second = index;
-        nextPage();
-      },
-      child: icon,
-    );
+    return _reportTouches(index, onIconDown, onIconUp, icon);
   }
 }
 
