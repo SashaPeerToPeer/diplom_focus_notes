@@ -4,18 +4,21 @@ import 'dart:ui' show lerpDouble, ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// Переход «иконка увеличивается и превращается в экран», как в iOS.
+/// Открытие приложения из иконки, как в iOS.
 ///
-/// Карточка растёт от [startPosition] (центр иконки) и [startSize] до
-/// полного экрана, фон размывается, иконка [iconAsset] в начале
-/// перехода сменяется содержимым [child].
-/// Подробности о подборе параметров — в ANIMATION_DOCS.md.
+/// Параметры сняты покадрово с видео iPhone (30 к/с):
+/// - открытие ≈ 0,55 с: рамка карточки идёт из рамки иконки в экран по
+///   критически демпфированной пружине (ω ≈ 16,5 рад/с) — почти весь путь
+///   за 0,27 с, дальше мягкое «доезжание» без отскока;
+/// - закрытие ≈ 0,4 с, почти равномерно;
+/// - по высоте карточка растёт мягче, чем по ширине (ω·T ≈ 7,8 против
+///   9,1), а при закрытии по высоте сжимается быстрее, чем по ширине;
+/// - иконка сменяется содержимым, когда карточка вырастает на 20–35 %
+///   пути (и обратно при закрытии);
+/// - содержимое масштабируется по ширине карточки, прижато к верху,
+///   низ обрезается; углы скруглены до самого конца;
+/// - фон размывается и темнеет по мере роста карточки.
 class IconScaleRoute extends PageRouteBuilder {
-  final Widget child;
-  final Offset startPosition;
-  final double startSize;
-  final String iconAsset;
-
   IconScaleRoute({
     required this.child,
     required this.startPosition,
@@ -23,162 +26,181 @@ class IconScaleRoute extends PageRouteBuilder {
     required this.iconAsset,
     super.settings,
   }) : super(
-    pageBuilder: (context, animation, secondaryAnimation) => child,
-    opaque: false,
-    transitionDuration: const Duration(milliseconds: 1000),
-    reverseTransitionDuration: const Duration(milliseconds: 420),
-    transitionsBuilder: (context, animation, secondaryAnimation, routeChild) {
-      final screenSize = MediaQuery.of(context).size;
-
-      const iosOut = Cubic(0.20, 0.00, 0.00, 1.00);
-      const iosIn  = Cubic(0.30, 0.00, 0.70, 1.00);
-
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: iosOut,
-        reverseCurve: iosIn,
-      );
-
-      final blurAnim = CurvedAnimation(
-        parent: animation,
-        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
-        reverseCurve: iosIn,
-      );
-
-      // ТВОЯ рабочая база: кроссфейд иконка -> контент
-      const switchAt = 0.06;
-      const switchDur = 0.08;
-      double cross(double t) => ((t - switchAt) / switchDur).clamp(0.0, 1.0);
-
-      // Скругление контента исчезает перед концом
-      const contentRoundStart = 0.92;
-      double contentRadius(double t) {
-        final u = ((t - contentRoundStart) / (1.0 - contentRoundStart)).clamp(0.0, 1.0);
-        final k = Curves.easeInCubic.transform(u);
-        return lerpDouble(24.0, 0.0, k)!;
-      }
-
-      // ✅ МЯГКОСТЬ квадрата->прямоугольника: только scaleY контента после появления
-      // В начале контент чуть “сплюснут” по Y, затем догоняет до 1.0
-      double contentScaleY(double t) {
-        const start = 0.08; // почти сразу после появления
-        const end   = 0.7; // длительность смягчения
-        final u = ((t - start) / (end - start)).clamp(0.0, 1.0);
-        final k = Curves.easeOutCubic.transform(u);
-        return lerpDouble(0.86, 1.0, k)!; // 0.82 сильнее, 0.90 слабее
-      }
-
-      Widget normalizedChild(BuildContext ctx) {
-        return MediaQuery.removePadding(
-          context: ctx,
-          removeTop: true,
-          child: Material(
-            type: MaterialType.transparency,
-            child: routeChild,
-          ),
+          pageBuilder: (context, animation, secondaryAnimation) => child,
+          opaque: false,
+          transitionDuration: openDuration,
+          reverseTransitionDuration: closeDuration,
+          transitionsBuilder: (context, animation, secondaryAnimation, routeChild) {
+            final progress = CurvedAnimation(
+              parent: animation,
+              curve: openCurve,
+              reverseCurve: Curves.linear,
+            );
+            final vertical = CurvedAnimation(
+              parent: animation,
+              curve: openCurveVertical,
+              reverseCurve: closeCurveVertical,
+            );
+            return AnimatedBuilder(
+              animation: progress,
+              builder: (context, _) => _AppLaunchFrame(
+                progress: progress.value,
+                verticalProgress: vertical.value,
+                completed: animation.status == AnimationStatus.completed,
+                iconCenter: startPosition,
+                iconSize: startSize,
+                iconAsset: iconAsset,
+                child: routeChild,
+              ),
+            );
+          },
         );
-      }
 
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // фон + блюр
-          AnimatedBuilder(
-            animation: blurAnim,
-            builder: (context, _) {
-              final v = blurAnim.value;
-              return IgnorePointer(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 24 * v, sigmaY: 24 * v),
-                  child: Container(color: Colors.black.withValues(alpha: 0.18 * v)),
-                ),
-              );
-            },
+  final Widget child;
+  final Offset startPosition;
+  final double startSize;
+  final String iconAsset;
+
+  static const Duration openDuration = Duration(milliseconds: 550);
+  static const Duration closeDuration = Duration(milliseconds: 400);
+
+  /// По ширине: ω·T = 16,5 рад/с × 0,55 с.
+  static const Curve openCurve = CriticallyDampedSpringCurve(9.1);
+
+  /// По высоте при открытии — мягче, чем по ширине.
+  static const Curve openCurveVertical = CriticallyDampedSpringCurve(7.8);
+
+  /// По высоте при закрытии: значение анимации идёт 1 → 0, степень > 1
+  /// сжимает высоту быстрее ширины.
+  static const Curve closeCurveVertical = _PowerCurve(1.3);
+}
+
+class _PowerCurve extends Curve {
+  const _PowerCurve(this.power);
+
+  final double power;
+
+  @override
+  double transformInternal(double t) => math.pow(t, power).toDouble();
+}
+
+/// Кривая критически демпфированной пружины: 1 − (1 + kt)·e^(−kt),
+/// нормированная так, что в t = 1 значение ровно 1.
+class CriticallyDampedSpringCurve extends Curve {
+  const CriticallyDampedSpringCurve(this.k);
+
+  /// Жёсткость за всё время анимации (ω·T). Чем больше, тем быстрее старт.
+  final double k;
+
+  @override
+  double transformInternal(double t) {
+    double raw(double x) => 1 - (1 + x) * math.exp(-x);
+    return raw(k * t) / raw(k);
+  }
+}
+
+class _AppLaunchFrame extends StatelessWidget {
+  const _AppLaunchFrame({
+    required this.progress,
+    required this.verticalProgress,
+    required this.completed,
+    required this.iconCenter,
+    required this.iconSize,
+    required this.iconAsset,
+    required this.child,
+  });
+
+  /// 0 — карточка размером с иконку, 1 — во весь экран (по ширине).
+  final double progress;
+
+  /// То же по высоте.
+  final double verticalProgress;
+  final bool completed;
+  final Offset iconCenter;
+  final double iconSize;
+  final String iconAsset;
+  final Widget child;
+
+  /// Радиус углов иконки и радиус карточки во весь экран
+  /// (примерно как у скруглённых углов дисплея iPhone).
+  static const double _iconRadius = 14;
+  static const double _fullRadius = 40;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+
+    // Структура дерева одинакова во всех фазах: иначе Flutter пересоздал
+    // бы открываемый экран (потерял состояние) в начале и в конце анимации.
+    final p = completed ? 1.0 : progress.clamp(0.0, 1.0);
+    final pv = completed ? 1.0 : verticalProgress.clamp(0.0, 1.0);
+    final icon = Rect.fromCenter(center: iconCenter, width: iconSize, height: iconSize);
+    final rect = Rect.fromLTRB(
+      lerpDouble(icon.left, 0, p)!,
+      lerpDouble(icon.top, 0, pv)!,
+      lerpDouble(icon.right, screen.width, p)!,
+      lerpDouble(icon.bottom, screen.height, pv)!,
+    );
+
+    double smooth(double from, double to) {
+      final x = ((p - from) / (to - from)).clamp(0.0, 1.0);
+      return x * x * (3 - 2 * x);
+    }
+
+    final contentOpacity = smooth(0.2, 0.35);
+    final backdrop = smooth(0.05, 0.6);
+    // У открытого экрана углы прямые; во время анимации — скруглённые.
+    final radius = completed ? 0.0 : lerpDouble(_iconRadius, _fullRadius, p)!;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Под полностью открытым экраном размытие не нужно, а оно дорогое.
+        if (completed)
+          const SizedBox.shrink()
+        else
+          IgnorePointer(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20 * backdrop, sigmaY: 20 * backdrop),
+              child: ColoredBox(color: Colors.black.withValues(alpha: 0.25 * backdrop)),
+            ),
           ),
-
-          // карточка
-          AnimatedBuilder(
-            animation: curved,
-            builder: (context, _) {
-              final t = curved.value.clamp(0.0, 1.0);
-              final expandT = Curves.easeInOutCubic.transform(t);
-
-              // ✅ НЕ трогаем геометрию: как в удачном варианте
-              final currentW = lerpDouble(startSize, screenSize.width, expandT)!;
-              final currentH = lerpDouble(startSize, screenSize.height, expandT)!;
-
-              final centerX = lerpDouble(startPosition.dx, screenSize.width / 2, expandT)!;
-              final centerY = lerpDouble(startPosition.dy, screenSize.height / 2, expandT)!;
-
-              final leftRaw = centerX - currentW / 2;
-              final topRaw  = centerY - currentH / 2;
-
-              final maxLeft = math.max(0.0, screenSize.width - currentW);
-              final maxTop  = math.max(0.0, screenSize.height - currentH);
-
-              final left = leftRaw.clamp(0.0, maxLeft);
-              final top  = topRaw.clamp(0.0, maxTop);
-
-              final cardRadius = lerpDouble(24.0, 0.0, Curves.easeOutCubic.transform(t))!;
-
-              final k = cross(t);
-              final iconOpacity = (1.0 - k).clamp(0.0, 1.0);
-              final contentOpacity = k.clamp(0.0, 1.0);
-
-              final softBlur = (1.0 - k) * 3.0;
-              final rContent = contentRadius(t);
-
-              final scaleY = contentScaleY(t);
-
-              return Positioned(
-                left: left,
-                top: top,
-                width: currentW,
-                height: currentH,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(cardRadius),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Opacity(
-                        opacity: iconOpacity,
-                        child: Image.asset(iconAsset, fit: BoxFit.cover),
-                      ),
-                      Opacity(
-                        opacity: contentOpacity,
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(sigmaX: softBlur, sigmaY: softBlur),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(rContent),
-                            child: ClipRect(
-                              child: Transform.scale(
-                                alignment: Alignment.topCenter,
-                                scaleX: 1.0,
-                                scaleY: scaleY, // ✅ вот это и есть “смягчение”
-                                child: FittedBox(
-                                  fit: BoxFit.cover, // ✅ база
-                                  alignment: Alignment.topCenter,
-                                  child: SizedBox(
-                                    width: screenSize.width,
-                                    height: screenSize.height,
-                                    child: normalizedChild(context),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+        Positioned.fromRect(
+          rect: rect,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Содержимое раскладывается под полный экран, а карточка его
+                // только масштабирует по ширине — как снимок приложения в iOS.
+                Opacity(
+                  opacity: contentOpacity,
+                  child: FittedBox(
+                    fit: BoxFit.fitWidth,
+                    alignment: Alignment.topCenter,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: screen.width,
+                      height: screen.height,
+                      child: Material(type: MaterialType.transparency, child: child),
+                    ),
                   ),
                 ),
-              );
-            },
+                if (contentOpacity < 1)
+                  IgnorePointer(
+                    child: Opacity(
+                      opacity: 1 - contentOpacity,
+                      child: Image.asset(iconAsset, fit: BoxFit.cover),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ],
-      );
-    },
-  );
+        ),
+      ],
+    );
+  }
 }
 
 /// Открывает [child] переходом [IconScaleRoute] от иконки с ключом [iconKey].
