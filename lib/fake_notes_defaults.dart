@@ -14,7 +14,7 @@ class FakeNoteSettings {
   final int month; // 1..12
   final int day;   // 1..31
 
-  /// Закреплено (кроме buy_water, которое закреплено логикой в NotesScreen)
+  /// Закреплено
   final bool pinned;
 
   const FakeNoteSettings(
@@ -148,117 +148,24 @@ class FakeNoteSettings {
   }
 }
 
-/// Базовые фейковые заметки (id важны: buy_water — закреплённая)
+/// Базовые фейковые заметки: правдоподобные записи обычного человека.
+/// Подставляемых предметов шаблонов (Ди Каприо, Coca-Cola) здесь нет.
 const List<FakeNoteSettings> kBaseFakeNotes = [
-  FakeNoteSettings(
-    'buy_water',
-    'Купити води',
-    ['Купити води'],
-    year: 2024,
-    month: 6,
-    day: 11,
-    pinned: true, // можно, но не обязательно
-  ),
-
-  FakeNoteSettings(
-    'new_ideas',
-    'Новые идеи',
-    ['Планы на год', 'Развитие проекта', 'Личные цели'],
-    year: 2026,
-    month: 1,
-    day: 5,
-  ),
-  FakeNoteSettings(
-    'meeting',
-    'Встреча',
-    ['Обсуждение проекта', 'Повестка дня', 'Участники'],
-    year: 2026,
-    month: 1,
-    day: 12,
-  ),
-  FakeNoteSettings(
-    'note_2026',
-    'Заметка',
-    ['Важная информация', 'Детали', 'Дополнительно'],
-    year: 2026,
-    month: 1,
-    day: 15,
-  ),
-
-  FakeNoteSettings(
-    'plan_day',
-    'План на день',
-    ['Задача 1', 'Задача 2', 'Задача 3'],
-    year: 2025,
-    month: 3,
-    day: 15,
-  ),
-  FakeNoteSettings(
-    'recipe',
-    'Рецепт',
-    ['Ингредиенты', 'Инструкции', 'Время приготовления'],
-    year: 2025,
-    month: 5,
-    day: 20,
-  ),
-  FakeNoteSettings(
-    'shopping',
-    'Покупки',
-    ['Молоко', 'Хлеб', 'Яйца'],
-    year: 2025,
-    month: 8,
-    day: 10,
-  ),
-
-  FakeNoteSettings(
-    'project_ideas',
-    'Идеи проекта',
-    ['Концепция', 'Технологии', 'Сроки'],
-    year: 2024,
-    month: 2,
-    day: 5,
-  ),
-  FakeNoteSettings(
-    'team_meeting',
-    'Встреча с командой',
-    ['Повестка', 'Участники', 'Решения'],
-    year: 2024,
-    month: 4,
-    day: 15,
-  ),
-  FakeNoteSettings(
-    'milk_buy',
-    'Закупка',
-    ['Молоко'],
-    year: 2024,
-    month: 6,
-    day: 10,
-  ),
-  FakeNoteSettings(
-    'personal',
-    'Личные дела',
-    ['Дело 1', 'Дело 2'],
-    year: 2024,
-    month: 9,
-    day: 22,
-  ),
-
-  FakeNoteSettings(
-    'archive',
-    'Архив',
-    ['Заметка 1', 'Заметка 2', 'Заметка 3'],
-    year: 2023,
-    month: 11,
-    day: 10,
-  ),
-  FakeNoteSettings(
-    'plans',
-    'Планы',
-    ['План 1', 'План 2'],
-    year: 2023,
-    month: 12,
-    day: 25,
-  ),
+  FakeNoteSettings('shopping_nov', 'Список покупок', ['Молоко 2,5%', 'Яйца десяток', 'Сыр', 'Бананы', 'Губки для посуды'], year: 2026, month: 11, day: 18),
+  FakeNoteSettings('ny_gifts', 'Подарки на НГ', ['Маме — плед', 'Папе — термокружка', 'Сестре — сертификат', 'Коллегам — конфеты'], year: 2026, month: 11, day: 9),
+  FakeNoteSettings('tires', 'Шиномонтаж', ['Переобуться до 1 ноября', 'Записаться на субботу утро', 'Проверить давление'], year: 2026, month: 10, day: 27),
+  FakeNoteSettings('workout', 'Тренировка', ['Жим лёжа 4×8', 'Тяга верхнего блока 4×10', 'Присед 4×8', 'Планка 3×1 мин'], year: 2026, month: 10, day: 14),
+  FakeNoteSettings('vacation', 'Взять в отпуск', ['Паспорт', 'Зарядки', 'Крем от солнца', 'Плавки', 'Аптечка'], year: 2026, month: 8, day: 3),
+  FakeNoteSettings('movies', 'Фильмы посмотреть', ['Дюна 2', 'Оппенгеймер', 'Бегущий по лезвию 2049', 'Интерстеллар'], year: 2026, month: 6, day: 21),
+  FakeNoteSettings('syrniki', 'Сырники', ['Творог 500 г', '2 яйца', '3 ст. л. муки', 'Сахар по вкусу', 'Жарить на среднем огне'], year: 2026, month: 3, day: 8),
+  FakeNoteSettings('books', 'Книги', ['Атомные привычки', 'Мастер и Маргарита', 'Маленький принц', '451 градус по Фаренгейту'], year: 2026, month: 2, day: 15),
+  FakeNoteSettings('repair', 'Ремонт', ['Обои в спальню', 'Плинтус 12 м', 'Розетки 4 шт', 'Позвонить электрику'], year: 2025, month: 9, day: 12),
+  FakeNoteSettings('birthday', 'ДР Саши', ['Заказать торт', 'Шарики', 'Кафе на 8 человек'], year: 2025, month: 7, day: 2),
+  FakeNoteSettings('summer', 'Планы на лето', ['Море', 'Сдать на права', 'Купить велосипед'], year: 2025, month: 5, day: 20),
+  FakeNoteSettings('doctors', 'Врачи', ['Стоматолог 14.03 в 10:30', 'Анализы натощак', 'Окулист'], year: 2025, month: 3, day: 3),
+  FakeNoteSettings('moving', 'Переезд', ['Коробки', 'Грузчики на субботу', 'Перенести интернет', 'Забрать ключи'], year: 2024, month: 10, day: 5),
+  FakeNoteSettings('car_service', 'ТО машины', ['Масло и фильтр', 'Колодки передние', 'Омывайка'], year: 2024, month: 4, day: 11),
+  FakeNoteSettings('coursework', 'Курсовая', ['Введение', 'Глава 1', 'Глава 2', 'Список литературы'], year: 2023, month: 12, day: 1),
 ];
 
 const List<String> _monthNamesRu = [

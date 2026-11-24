@@ -104,9 +104,12 @@ class MyPageView extends StatefulWidget {
 class _MyPageViewState extends State<MyPageView> {
   final PageController _pageController = PageController();
 
-  /// Иконка, на которую сейчас опущен палец: (страница, индекс).
-  /// Становится цифрой, только если с неё начнётся листание.
-  ({int page, int index})? _touchedIcon;
+  /// Иконка, на которую опустился палец: (страница, индекс, касание).
+  /// Становится цифрой, если этот же жест сдвинет страницу.
+  ({int page, int index, int pointer})? _touchedIcon;
+
+  /// Номер последнего касания экрана (у каждого касания свой).
+  int? _lastPointer;
 
   @override
   void initState() {
@@ -136,25 +139,27 @@ class _MyPageViewState extends State<MyPageView> {
     }
   }
 
-  void _onIconDown(int page, int index) => _touchedIcon = (page: page, index: index);
+  void _onIconDown(int page, int index, int pointer) =>
+      _touchedIcon = (page: page, index: index, pointer: pointer);
 
-  void _onIconUp() => _touchedIcon = null;
-
-  /// Страница сдвинулась под пальцем: если палец опустился на иконку
-  /// страницы с цифрами, эта иконка и есть цифра. Направление не важно —
-  /// повторный свайп просто перезаписывает цифру.
+  /// Страница сдвинулась: если жест начался с иконки страницы с цифрами,
+  /// эта иконка и есть цифра. Направление не важно — повторный свайп
+  /// просто перезаписывает цифру.
   ///
-  /// Смотрим именно на движение (update / overscroll), а не на начало:
-  /// простое касание иконки Flutter тоже начинает «листание» с нулевым
-  /// сдвигом, и цифра записывалась бы от тапа.
+  /// - Смотрим на сдвиг, а не на начало листания: простое касание иконки
+  ///   Flutter тоже начинает «листание» с нулевым сдвигом.
+  /// - Сдвиг по инерции тоже считается: при резком рывке Flutter может
+  ///   перелистнуть страницу почти без сдвигов «под пальцем».
+  /// - Цифра берётся только из того же касания, что и сдвиг: тап по иконке,
+  ///   а потом свайп с пустого места цифру не меняют.
   bool _onScroll(ScrollNotification n) {
     final touched = _touchedIcon;
-    final draggedByFinger = switch (n) {
-      ScrollUpdateNotification(:final dragDetails) => dragDetails != null && (n.scrollDelta ?? 0) != 0,
-      OverscrollNotification(:final dragDetails) => dragDetails != null,
+    final moved = switch (n) {
+      ScrollUpdateNotification() => (n.scrollDelta ?? 0) != 0,
+      OverscrollNotification() => true,
       _ => false,
     };
-    if (draggedByFinger && touched != null) {
+    if (moved && touched != null && touched.pointer == _lastPointer) {
       if (touched.page == 0) first = touched.index;
       if (touched.page == 1) second = touched.index;
       _touchedIcon = null;
@@ -181,7 +186,9 @@ class _MyPageViewState extends State<MyPageView> {
               const _Dock(),
               NotificationListener<ScrollNotification>(
                 onNotification: _onScroll,
-                child: ScrollConfiguration(
+                child: Listener(
+                  onPointerDown: (e) => _lastPointer = e.pointer,
+                  child: ScrollConfiguration(
                   // Листание мышью — для отладки в Chrome; на телефоне — пальцем.
                   behavior: ScrollConfiguration.of(context).copyWith(
                     dragDevices: PointerDeviceKind.values.toSet(),
@@ -192,11 +199,12 @@ class _MyPageViewState extends State<MyPageView> {
                     // за первой и последней страницей пустоты нет.
                     physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
                     children: [
-                      Page1(onIconDown: (i) => _onIconDown(0, i), onIconUp: _onIconUp),
-                      Page2(onIconDown: (i) => _onIconDown(1, i), onIconUp: _onIconUp),
+                      Page1(onIconDown: (i, pointer) => _onIconDown(0, i, pointer)),
+                      Page2(onIconDown: (i, pointer) => _onIconDown(1, i, pointer)),
                       const Page3(),
                     ],
                   ),
+                ),
                 ),
               ),
             ],
@@ -320,13 +328,14 @@ abstract class BasePage extends StatelessWidget {
   }
 }
 
-/// Сообщает, что палец опустился на иконку / поднялся.
+/// Палец опустился на иконку: (индекс иконки, номер касания).
+typedef IconDownCallback = void Function(int index, int pointer);
+
+/// Сообщает, что палец опустился на иконку.
 /// [Listener] не участвует в разборе жестов, поэтому листанию не мешает.
-Widget _reportTouches(int index, ValueChanged<int> onDown, VoidCallback onUp, Widget child) {
+Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
   return Listener(
-    onPointerDown: (_) => onDown(index),
-    onPointerUp: (_) => onUp(),
-    onPointerCancel: (_) => onUp(),
+    onPointerDown: (e) => onDown(index, e.pointer),
     child: child,
   );
 }
@@ -334,10 +343,9 @@ Widget _reportTouches(int index, ValueChanged<int> onDown, VoidCallback onUp, Wi
 /// Первая страница: свайп, начатый с иконки, задаёт первую цифру,
 /// «Фото» открывает галерею, свайп вниз по верхней левой иконке — выход.
 class Page1 extends BasePage {
-  const Page1({super.key, required this.onIconDown, required this.onIconUp}) : super(icons: _page1Icons);
+  const Page1({super.key, required this.onIconDown}) : super(icons: _page1Icons);
 
-  final ValueChanged<int> onIconDown;
-  final VoidCallback onIconUp;
+  final IconDownCallback onIconDown;
 
   @override
   Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
@@ -346,7 +354,6 @@ class Page1 extends BasePage {
     return _reportTouches(
       index,
       onIconDown,
-      onIconUp,
       GestureDetector(
         // Выход из показа — только вертикальный свайп по верхней левой
         // иконке (индекс 0, вне блока цифр). На остальных иконках
@@ -378,14 +385,13 @@ class Page1 extends BasePage {
 
 /// Вторая страница: свайп, начатый с иконки, задаёт вторую цифру.
 class Page2 extends BasePage {
-  const Page2({super.key, required this.onIconDown, required this.onIconUp}) : super(icons: _page2Icons);
+  const Page2({super.key, required this.onIconDown}) : super(icons: _page2Icons);
 
-  final ValueChanged<int> onIconDown;
-  final VoidCallback onIconUp;
+  final IconDownCallback onIconDown;
 
   @override
   Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
-    return _reportTouches(index, onIconDown, onIconUp, icon);
+    return _reportTouches(index, onIconDown, icon);
   }
 }
 

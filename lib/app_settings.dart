@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'default_templates.dart';
 import 'fake_notes_defaults.dart';
 import 'trick_logic.dart';
 
@@ -72,9 +73,12 @@ class AppSettings {
   static const String _kTemplatesKey = 'templates';
   static const String _kSelectedTemplateKeys = 'templates_selected_keys';
 
-  static const String _kFakeNotesKey = 'fake_notes_v2';
+  // v3: новый набор базовых фейковых заметок (24.11.2026). Старые данные
+  // под ключами v2 не удаляются, а просто больше не читаются — иначе
+  // старые заглушки смешались бы с новыми заметками.
+  static const String _kFakeNotesKey = 'fake_notes_v3';
   static const String _kCurrentYearKey = 'fake_current_year';
-  static const String _kDeletedBaseFakeIdsKey = 'fake_notes_deleted_base_ids';
+  static const String _kDeletedBaseFakeIdsKey = 'fake_notes_deleted_base_ids_v3';
 
   // ─────────────────────────────────────────────
   // Load all settings
@@ -101,7 +105,16 @@ class AppSettings {
         return t;
       }).toList();
     } else {
-      templates = [];
+      // Первый запуск: создаём шаблоны по умолчанию, сразу выбранные,
+      // и сохраняем — чтобы после переустановки не заводить их заново.
+      // Если пользователь потом удалит все шаблоны, сохранится пустой
+      // список, и шаблоны по умолчанию сами не вернутся.
+      templates = [
+        for (final d in kDefaultTemplates)
+          SettingsTemplate(d.item, d.title, List<String>.of(d.list), selected: true),
+      ];
+      await prefs.setStringList(_kTemplatesKey, templates.map((t) => t.encode()).toList());
+      await prefs.setStringList(_kSelectedTemplateKeys, templates.map((t) => t.key).toList());
     }
 
     selectedTemplates = templates.where((t) => t.selected).toList();

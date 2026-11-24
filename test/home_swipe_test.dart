@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:untitled1/home_screen.dart';
 
@@ -95,6 +94,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(_controller(tester).page, 0);
     expect(second, 18);
+  });
+
+  testWidgets('резкий рывок в пару точек (страница уходит по инерции) записывает цифру', (tester) async {
+    await _pumpHome(tester);
+
+    // Первая точка уходит на распознавание свайпа, дальше — почти только
+    // инерция. Так выглядит очень быстрый рывок пальцем.
+    final gesture = await tester.startGesture(tester.getCenter(_icon(_page1Digit1)));
+    await gesture.moveBy(const Offset(-40, 0), timeStamp: const Duration(milliseconds: 8));
+    await gesture.moveBy(const Offset(-60, 0), timeStamp: const Duration(milliseconds: 16));
+    await gesture.up(timeStamp: const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(_controller(tester).page, 1);
+    expect(first, 13);
   });
 
   testWidgets('свайп вниз по верхней левой иконке выходит на приветствие', (tester) async {
