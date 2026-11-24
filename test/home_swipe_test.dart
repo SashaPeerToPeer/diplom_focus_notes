@@ -111,10 +111,10 @@ void main() {
     expect(first, 13);
   });
 
-  testWidgets('свайп вниз по верхней левой иконке выходит на приветствие', (tester) async {
+  testWidgets('свайп вниз по виджету «Погода» (верхний левый элемент) выходит на приветствие', (tester) async {
     await _pumpHome(tester);
 
-    await tester.timedDrag(_icon('assets/images1/weather.png'), const Offset(0, 200), const Duration(milliseconds: 300));
+    await tester.timedDrag(find.textContaining('погоде'), const Offset(0, 200), const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
     expect(find.text('Почати показ'), findsOneWidget);

@@ -14,15 +14,15 @@ import 'welcome_screen.dart';
 /// Иконки с подписями на домашнем экране.
 typedef HomeIcon = ({String asset, String label});
 
+/// Первая страница: ячейки 0–7 заняты виджетами «Погода» и «Фото» (2×2),
+/// иконки начинаются с ячейки 8 — блок цифр (ячейки 13–15, 17–19, 21–23)
+/// остаётся на тех же местах экрана.
+const int _page1FirstCell = 8;
+
+/// Фото в виджете «Фото».
+const String _photoWidgetAsset = 'assets/widgets/photo_widget.jpg';
+
 const List<HomeIcon> _page1Icons = [
-  (asset: 'assets/images1/weather.png', label: 'Погода'),
-  (asset: 'assets/images1/find-my.png', label: 'Локатор'),
-  (asset: 'assets/images1/my-shortcuts.png', label: 'Команди'),
-  (asset: 'assets/images1/home.png', label: 'Дiм'),
-  (asset: 'assets/images1/contacts.png', label: 'Контакти'),
-  (asset: 'assets/images1/files.png', label: 'Файли'),
-  (asset: 'assets/images1/translate.png', label: 'Переклад'),
-  (asset: 'assets/images1/books.png', label: 'Книги'),
   (asset: 'assets/images1/facetime.png', label: 'FaceTime'),
   (asset: 'assets/images1/itunes.png', label: 'iTunes Store'),
   (asset: 'assets/images1/photo.png', label: 'Фото'),
@@ -130,6 +130,7 @@ class _MyPageViewState extends State<MyPageView> {
       _background,
       ..._dockIcons,
       for (final icon in [..._page1Icons, ..._page2Icons, ..._page3Icons]) icon.asset,
+      _photoWidgetAsset,
     ];
     for (final path in paths) {
       if (!mounted) return;
@@ -224,7 +225,7 @@ class _MyPageViewState extends State<MyPageView> {
 /// ряда 71,3 = строка состояния 44 + 27,3; подпись 13 pt; док отступает
 /// на 12,6 по бокам и на 13 снизу, высота ≈ 102, скругление ≈ 31, иконки
 /// дока стоят под колонками сетки.
-/// Шаг рядов 100 pt — стандартная сетка iPhone (на видео виден один ряд).
+/// Шаг рядов 104 pt и виджеты 2×2 ≈ 168 pt — со второго видео главного экрана.
 ///
 /// Под другие экраны: колонки расходятся по ширине, иконки и подписи
 /// масштабируются, но не больше, чем позволяет высота; ряды не налезают
@@ -243,7 +244,7 @@ class HomeMetrics {
     labelHeight = labelSize * 1.25;
     columnPitch = 95.3 * cs;
     firstRowTop = padding.top + 27.3 * sy;
-    rowPitch = math.max(100 * sy, iconSize + labelGap + labelHeight + 5 * scale);
+    rowPitch = math.max(104 * sy, iconSize + labelGap + labelHeight + 5 * scale);
     dockSide = (width - contentWidth) / 2 + 12.6 * cs;
     dockBottom = 13 * sy;
     dockHeight = iconSize + 2 * 19.5 * scale;
@@ -278,6 +279,18 @@ class HomeMetrics {
   double get labelWidth => columnPitch - 4 * scale;
 
   double get dockTop => height - dockBottom - dockHeight;
+
+  /// Квадратный виджет 2×2: на эталоне ≈ 168 pt — две колонки плюс поля;
+  /// по высоте не заходит ни на свою подпись, ни на третий ряд.
+  double get widgetSize => math.min(
+        columnPitch + iconSize + 9.4 * scale,
+        2 * rowPitch - labelGap - labelHeight - 5 * scale,
+      );
+
+  double get widgetRadius => widgetSize * 0.13;
+
+  /// Центр виджета, который занимает колонки [firstCol] и [firstCol] + 1.
+  double widgetCenterX(int firstCol) => (columnCenter(firstCol) + columnCenter(firstCol + 1)) / 2;
 }
 
 class _Dock extends StatelessWidget {
@@ -320,13 +333,23 @@ class _Dock extends StatelessWidget {
 
 /// Страница иконок 4×N. Подклассы задают только жесты на иконке.
 abstract class BasePage extends StatelessWidget {
-  const BasePage({super.key, required this.icons});
+  const BasePage({super.key, required this.icons, this.firstCell = 0});
 
   final List<HomeIcon> icons;
 
-  /// Оборачивает иконку жестами страницы. [iconKey] стоит на самой иконке,
-  /// по нему можно найти её позицию для перехода [IconScaleRoute].
-  Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize);
+  /// Ячейка сетки (0–23), с которой начинаются иконки.
+  final int firstCell;
+
+  /// Иконка в ячейке [cell].
+  HomeIcon iconAt(int cell) => icons[cell - firstCell];
+
+  /// Оборачивает иконку жестами страницы. [cell] — ячейка сетки (0–23):
+  /// по ней определяется цифра. [iconKey] стоит на самой иконке, по нему
+  /// можно найти её позицию для перехода [IconScaleRoute].
+  Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize);
+
+  /// Что ещё стоит на странице, кроме иконок (виджеты).
+  List<Widget> buildExtras(BuildContext context, HomeMetrics m) => const [];
 
   @override
   Widget build(BuildContext context) {
@@ -337,19 +360,20 @@ abstract class BasePage extends StatelessWidget {
       color: Colors.transparent,
       child: Stack(
         children: [
-          for (var i = 0; i < icons.length; i++) _buildItem(context, i, m),
+          ...buildExtras(context, m),
+          for (var i = 0; i < icons.length; i++) _buildItem(context, firstCell + i, m),
         ],
       ),
     );
   }
 
-  Widget _buildItem(BuildContext context, int index, HomeMetrics m) {
+  Widget _buildItem(BuildContext context, int cell, HomeMetrics m) {
     final iconKey = GlobalKey();
     final icon = ClipRRect(
       key: iconKey,
       borderRadius: BorderRadius.circular(m.iconRadius),
       child: Image.asset(
-        icons[index].asset,
+        iconAt(cell).asset,
         width: m.iconSize,
         height: m.iconSize,
         fit: BoxFit.cover,
@@ -357,27 +381,102 @@ abstract class BasePage extends StatelessWidget {
     );
 
     return Positioned(
-      left: m.columnCenter(index % 4) - m.labelWidth / 2,
-      top: m.rowTop(index ~/ 4),
+      left: m.columnCenter(cell % 4) - m.labelWidth / 2,
+      top: m.rowTop(cell ~/ 4),
       width: m.labelWidth,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          wrapIcon(context, index, icon, iconKey, m.iconSize),
+          wrapIcon(context, cell, icon, iconKey, m.iconSize),
           SizedBox(height: m.labelGap),
-          Text(
-            icons[index].label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          _HomeLabel(iconAt(cell).label, m),
+        ],
+      ),
+    );
+  }
+}
+
+/// Подпись под иконкой или виджетом.
+class _HomeLabel extends StatelessWidget {
+  const _HomeLabel(this.text, this.m);
+
+  final String text;
+  final HomeMetrics m;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: m.labelSize, height: 1.25, letterSpacing: 0, color: Colors.white),
+    );
+  }
+}
+
+/// Виджет 2×2 с подписью, занимает колонки [firstCol] и [firstCol] + 1
+/// в первых двух рядах.
+class _HomeWidgetSlot extends StatelessWidget {
+  const _HomeWidgetSlot({required this.m, required this.firstCol, required this.label, required this.child});
+
+  final HomeMetrics m;
+  final int firstCol;
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = math.max(m.widgetSize, m.labelWidth * 2);
+    return Positioned(
+      left: m.widgetCenterX(firstCol) - width / 2,
+      top: m.rowTop(0),
+      width: width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(dimension: m.widgetSize, child: child),
+          SizedBox(height: m.labelGap),
+          _HomeLabel(label, m),
+        ],
+      ),
+    );
+  }
+}
+
+/// Виджет «Погода» в состоянии «нет данных», как на iPhone со скриншота:
+/// синий градиент и надпись «Информация о погоде недоступна».
+class _WeatherWidget extends StatelessWidget {
+  const _WeatherWidget({required this.m});
+
+  final HomeMetrics m;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(m.widgetRadius),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1A3D7F), Color(0xFF4377B0)],
+          ),
+        ),
+        child: Center(
+          child: Text(
+            // Переносы как в iOS на этом размере виджета.
+            'Инфор-\nмация\nо погоде\nнедосту...',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: m.labelSize,
-              height: 1.25,
+              fontSize: m.widgetSize * 0.11,
+              height: 1.2,
               letterSpacing: 0,
-              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFB1D3F8),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -395,40 +494,76 @@ Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
   );
 }
 
-/// Первая страница: свайп, начатый с иконки, задаёт первую цифру,
-/// «Фото» открывает галерею, свайп вниз по верхней левой иконке — выход.
+/// Первая страница: сверху виджеты «Погода» и «Фото», ниже иконки.
+/// Свайп, начатый с иконки, задаёт первую цифру; «Фото» (иконка и виджет)
+/// открывает галерею; свайп вниз по верхнему левому элементу (виджет
+/// «Погода») — выход из показа.
 class Page1 extends BasePage {
-  const Page1({super.key, required this.onIconDown}) : super(icons: _page1Icons);
+  const Page1({super.key, required this.onIconDown})
+      : super(icons: _page1Icons, firstCell: _page1FirstCell);
 
   final IconDownCallback onIconDown;
 
+  void _exitToWelcome(BuildContext context) {
+    // Убираем домашний экран из стека, чтобы экраны не копились
+    // от показа к показу.
+    Navigator.of(context).pushAndRemoveUntil(
+      CupertinoPageRoute(builder: (_) => const WelcomeScreen()),
+      (route) => false,
+    );
+  }
+
   @override
-  Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
-    final isPhotos = icons[index].label == 'Фото';
+  List<Widget> buildExtras(BuildContext context, HomeMetrics m) {
+    final photoKey = GlobalKey();
+    return [
+      _HomeWidgetSlot(
+        m: m,
+        firstCol: 0,
+        label: 'Погода',
+        // Выход из показа — только вертикальный свайп по верхнему левому
+        // элементу (вне блока цифр).
+        child: GestureDetector(
+          onVerticalDragStart: (_) => _exitToWelcome(context),
+          child: _WeatherWidget(m: m),
+        ),
+      ),
+      _HomeWidgetSlot(
+        m: m,
+        firstCol: 2,
+        label: 'Фото',
+        child: GestureDetector(
+          onTap: () => openFromIcon(
+            context,
+            iconKey: photoKey,
+            iconSize: m.widgetSize,
+            iconAsset: _photoWidgetAsset,
+            child: const GalleryScreen(),
+          ),
+          child: ClipRRect(
+            key: photoKey,
+            borderRadius: BorderRadius.circular(m.widgetRadius),
+            child: Image.asset(_photoWidgetAsset, fit: BoxFit.cover),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  @override
+  Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
+    final isPhotos = iconAt(cell).label == 'Фото';
 
     return _reportTouches(
-      index,
+      cell,
       onIconDown,
       GestureDetector(
-        // Выход из показа — только вертикальный свайп по верхней левой
-        // иконке (индекс 0, вне блока цифр). На остальных иконках
-        // диагональный свайп не может выкинуть на приветствие.
-        onVerticalDragStart: index == 0
-            ? (_) {
-                // Убираем домашний экран из стека, чтобы экраны
-                // не копились от показа к показу.
-                Navigator.of(context).pushAndRemoveUntil(
-                  CupertinoPageRoute(builder: (_) => const WelcomeScreen()),
-                  (route) => false,
-                );
-              }
-            : null,
         onTap: isPhotos
             ? () => openFromIcon(
                   context,
                   iconKey: iconKey,
                   iconSize: iconSize,
-                  iconAsset: icons[index].asset,
+                  iconAsset: iconAt(cell).asset,
                   child: const GalleryScreen(),
                 )
             : null,
@@ -445,8 +580,8 @@ class Page2 extends BasePage {
   final IconDownCallback onIconDown;
 
   @override
-  Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
-    return _reportTouches(index, onIconDown, icon);
+  Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
+    return _reportTouches(cell, onIconDown, icon);
   }
 }
 
@@ -455,7 +590,7 @@ class Page3 extends BasePage {
   const Page3({super.key}) : super(icons: _page3Icons);
 
   @override
-  Widget wrapIcon(BuildContext context, int index, Widget icon, GlobalKey iconKey, double iconSize) {
+  Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
     return GestureDetector(
       onTap: () {
         final noteNumber = calculateNoteNumber(first, second);
@@ -465,7 +600,7 @@ class Page3 extends BasePage {
           context,
           iconKey: iconKey,
           iconSize: iconSize,
-          iconAsset: icons[index].asset,
+          iconAsset: iconAt(cell).asset,
           child: NotesScreen(myList: createListOfLists(noteNumber)),
         );
       },

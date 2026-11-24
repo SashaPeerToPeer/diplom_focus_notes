@@ -56,7 +56,7 @@ flutter:
     - assets/images2/
     - assets/images3/
     - assets/lowbarimages/
-    - assets/background/
+    - assets/widgets/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
