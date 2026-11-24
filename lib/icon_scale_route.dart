@@ -17,7 +17,8 @@ import 'package:flutter/material.dart';
 ///   пути (и обратно при закрытии);
 /// - содержимое масштабируется по ширине карточки, прижато к верху,
 ///   низ обрезается; углы скруглены до самого конца;
-/// - фон размывается и темнеет по мере роста карточки.
+/// - главный экран под карточкой отдаляется, размывается и темнеет
+///   (см. [LaunchBackdrop]).
 class IconScaleRoute extends PageRouteBuilder {
   IconScaleRoute({
     required this.child,
@@ -73,6 +74,129 @@ class IconScaleRoute extends PageRouteBuilder {
   /// По высоте при закрытии: значение анимации идёт 1 → 0, степень > 1
   /// сжимает высоту быстрее ширины.
   static const Curve closeCurveVertical = _PowerCurve(1.3);
+
+  /// Передаёт состояние анимации главному экрану через [launchBackdrop].
+  /// Слушатель вызывается на тиках анимации, а не во время build.
+  @override
+  Animation<double> createAnimation() {
+    final animation = super.createAnimation();
+    void update() {
+      final status = animation.status;
+      if (status == AnimationStatus.completed || status == AnimationStatus.dismissed) {
+        // Приложение открыто целиком или уже закрыто — фон не трогаем
+        // (под открытым экраном фильтр только тратил бы ресурсы).
+        launchBackdrop.value = LaunchBackdrop.identity;
+        return;
+      }
+      final closing = status == AnimationStatus.reverse;
+      final p = closing ? animation.value : openCurve.transform(animation.value);
+      launchBackdrop.value = LaunchBackdrop.at(p, closing: closing);
+    }
+
+    animation
+      ..addListener(update)
+      ..addStatusListener((_) => update());
+    return animation;
+  }
+}
+
+/// Что происходит с главным экраном, пока над ним открывается приложение.
+///
+/// Замерено по видео iPhone на полосе дока (куда карточка заходит позже
+/// всего), [p] — доля пути карточки по ширине:
+/// - открыто целиком: экран отдалён до 90 %, размыт (σ ≈ 20 pt) и затемнён
+///   до ~35 % яркости;
+/// - при открытии эффекты нарастают с отставанием от карточки;
+/// - при закрытии уходят раньше, чем карточка превращается в иконку.
+@immutable
+class LaunchBackdrop {
+  const LaunchBackdrop({this.scale = 1, this.blur = 0, this.darkness = 0});
+
+  /// Масштаб главного экрана относительно центра (1 — как есть).
+  final double scale;
+
+  /// Размытие (сигма в логических пикселях).
+  final double blur;
+
+  /// Затемнение: прозрачность чёрного слоя поверх (0..1).
+  final double darkness;
+
+  static const LaunchBackdrop identity = LaunchBackdrop();
+
+  static const double _maxZoomOut = 0.10;
+  static const double _maxBlur = 20;
+  static const double _maxDarkness = 0.65;
+
+  factory LaunchBackdrop.at(double p, {required bool closing}) {
+    p = p.clamp(0.0, 1.0);
+    double ramp(double from, double to) => ((p - from) / (to - from)).clamp(0.0, 1.0);
+    double pow(double e) => math.pow(p, e).toDouble();
+
+    return closing
+        ? LaunchBackdrop(
+            scale: 1 - _maxZoomOut * ramp(0, 0.45),
+            blur: _maxBlur * ramp(0.05, 0.60),
+            darkness: _maxDarkness * ramp(0.10, 0.70),
+          )
+        : LaunchBackdrop(
+            scale: 1 - _maxZoomOut * pow(2.2),
+            blur: _maxBlur * pow(1.6),
+            darkness: _maxDarkness * pow(1.2),
+          );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is LaunchBackdrop && other.scale == scale && other.blur == blur && other.darkness == darkness;
+
+  @override
+  int get hashCode => Object.hash(scale, blur, darkness);
+}
+
+/// Текущее состояние фона под открывающимся приложением.
+/// Его слушает главный экран (см. [LaunchBackdropView]).
+final ValueNotifier<LaunchBackdrop> launchBackdrop = ValueNotifier(LaunchBackdrop.identity);
+
+/// Применяет [launchBackdrop] к главному экрану.
+///
+/// [background] (обои) только размывается и темнеет — так края экрана
+/// остаются заполненными, как на видео. [foreground] (иконки, док)
+/// ещё и отдаляется к центру экрана.
+class LaunchBackdropView extends StatelessWidget {
+  const LaunchBackdropView({super.key, required this.background, required this.foreground});
+
+  final Widget background;
+  final Widget foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<LaunchBackdrop>(
+      valueListenable: launchBackdrop,
+      builder: (context, b, _) {
+        // Структура дерева постоянная — иначе главный экран терял бы
+        // состояние (например, текущую страницу).
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ImageFiltered(
+              enabled: b.blur > 0,
+              imageFilter: ImageFilter.blur(sigmaX: b.blur, sigmaY: b.blur, tileMode: TileMode.clamp),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  background,
+                  Transform.scale(scale: b.scale, child: foreground),
+                ],
+              ),
+            ),
+            IgnorePointer(
+              child: ColoredBox(color: Colors.black.withValues(alpha: b.darkness)),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _PowerCurve extends Curve {
@@ -148,23 +272,12 @@ class _AppLaunchFrame extends StatelessWidget {
     }
 
     final contentOpacity = smooth(0.2, 0.35);
-    final backdrop = smooth(0.05, 0.6);
     // У открытого экрана углы прямые; во время анимации — скруглённые.
     final radius = completed ? 0.0 : lerpDouble(_iconRadius, _fullRadius, p)!;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Под полностью открытым экраном размытие не нужно, а оно дорогое.
-        if (completed)
-          const SizedBox.shrink()
-        else
-          IgnorePointer(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20 * backdrop, sigmaY: 20 * backdrop),
-              child: ColoredBox(color: Colors.black.withValues(alpha: 0.25 * backdrop)),
-            ),
-          ),
         Positioned.fromRect(
           rect: rect,
           child: ClipRRect(

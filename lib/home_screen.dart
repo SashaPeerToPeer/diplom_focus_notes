@@ -156,23 +156,27 @@ class _MyPageViewState extends State<MyPageView> {
               nextPage();
             }
           },
-          child: Stack(
-            children: [
-              Container(
-                decoration: const BoxDecoration(
-                  image: DecorationImage(image: AssetImage(_background), fit: BoxFit.cover),
+          // Пока над экраном открывается приложение, он отдаляется,
+          // размывается и темнеет — см. LaunchBackdrop.
+          child: LaunchBackdropView(
+            background: Container(
+              decoration: const BoxDecoration(
+                image: DecorationImage(image: AssetImage(_background), fit: BoxFit.cover),
+              ),
+            ),
+            foreground: Stack(
+              children: [
+                const _Dock(),
+                PageView(
+                  controller: _pageController,
+                  children: [
+                    Page1(nextPage: nextPage),
+                    Page2(nextPage: nextPage),
+                    const Page3(),
+                  ],
                 ),
-              ),
-              const _Dock(),
-              PageView(
-                controller: _pageController,
-                children: [
-                  Page1(nextPage: nextPage),
-                  Page2(nextPage: nextPage),
-                  const Page3(),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -261,13 +265,11 @@ abstract class BasePage extends StatelessWidget {
     final icon = ClipRRect(
       key: iconKey,
       borderRadius: BorderRadius.circular(14),
-      child: _PressDim(
-        child: Image.asset(
-          icons[index].asset,
-          width: sizes.iconSize,
-          height: sizes.iconSize,
-          fit: BoxFit.cover,
-        ),
+      child: Image.asset(
+        icons[index].asset,
+        width: sizes.iconSize,
+        height: sizes.iconSize,
+        fit: BoxFit.cover,
       ),
     );
 
@@ -290,51 +292,6 @@ abstract class BasePage extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Иконка темнеет, пока на неё нажат палец, как на домашнем экране iOS.
-///
-/// Слушает касания через [Listener], не участвуя в разборе жестов,
-/// поэтому свайпы для ввода цифр работают как прежде.
-class _PressDim extends StatefulWidget {
-  const _PressDim({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_PressDim> createState() => _PressDimState();
-}
-
-class _PressDimState extends State<_PressDim> {
-  bool _pressed = false;
-
-  void _set(bool value) {
-    if (_pressed != value && mounted) setState(() => _pressed = value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) => _set(true),
-      onPointerUp: (_) => _set(false),
-      onPointerCancel: (_) => _set(false),
-      child: Stack(
-        children: [
-          widget.child,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                // Затемнение сразу, отпускание — плавно.
-                duration: Duration(milliseconds: _pressed ? 0 : 200),
-                opacity: _pressed ? 1 : 0,
-                child: const ColoredBox(color: Color(0x73000000)),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
