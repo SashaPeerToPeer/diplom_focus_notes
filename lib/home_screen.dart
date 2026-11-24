@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -215,50 +217,105 @@ class _MyPageViewState extends State<MyPageView> {
   }
 }
 
+/// Раскладка главного экрана под конкретный телефон.
+///
+/// Эталон — iPhone 414×896 pt, замеры с видео: иконка 63,6 pt; центры
+/// колонок через 95,3 pt (левый край первой иконки 32,2); верх первого
+/// ряда 71,3 = строка состояния 44 + 27,3; подпись 13 pt; док отступает
+/// на 12,6 по бокам и на 13 снизу, высота ≈ 102, скругление ≈ 31, иконки
+/// дока стоят под колонками сетки.
+/// Шаг рядов 100 pt — стандартная сетка iPhone (на видео виден один ряд).
+///
+/// Под другие экраны: колонки расходятся по ширине, иконки и подписи
+/// масштабируются, но не больше, чем позволяет высота; ряды не налезают
+/// друг на друга; в широком окне сетка не шире 600 pt.
+class HomeMetrics {
+  HomeMetrics(Size screen, EdgeInsets padding)
+      : width = screen.width,
+        height = screen.height {
+    contentWidth = math.min(width, maxContentWidth);
+    final cs = contentWidth / 414;
+    final sy = height / 896;
+    scale = math.min(cs, sy * 1.08);
+    iconSize = 63.6 * scale;
+    labelSize = math.max(11.0, 13 * scale);
+    labelGap = 8 * scale;
+    labelHeight = labelSize * 1.25;
+    columnPitch = 95.3 * cs;
+    firstRowTop = padding.top + 27.3 * sy;
+    rowPitch = math.max(100 * sy, iconSize + labelGap + labelHeight + 5 * scale);
+    dockSide = (width - contentWidth) / 2 + 12.6 * cs;
+    dockBottom = 13 * sy;
+    dockHeight = iconSize + 2 * 19.5 * scale;
+    dockRadius = 31 * scale;
+  }
+
+  static const double maxContentWidth = 600;
+
+  final double width;
+  final double height;
+  late final double contentWidth;
+  late final double scale;
+  late final double iconSize;
+  late final double labelSize;
+  late final double labelGap;
+  late final double labelHeight;
+  late final double columnPitch;
+  late final double firstRowTop;
+  late final double rowPitch;
+  late final double dockSide;
+  late final double dockBottom;
+  late final double dockHeight;
+  late final double dockRadius;
+
+  /// Скругление иконки, как у iOS (≈ 22 % стороны).
+  double get iconRadius => iconSize * 0.2237;
+
+  double columnCenter(int col) => width / 2 + (col - 1.5) * columnPitch;
+  double rowTop(int row) => firstRowTop + row * rowPitch;
+
+  /// Ширина подписи: колонка минус небольшой зазор до соседней.
+  double get labelWidth => columnPitch - 4 * scale;
+
+  double get dockTop => height - dockBottom - dockHeight;
+}
+
 class _Dock extends StatelessWidget {
   const _Dock();
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      left: 9,
-      right: 9,
-      bottom: 9,
-      child: Container(
-        height: 70,
-        decoration: BoxDecoration(
-          color: Colors.grey.withValues(alpha: 0.4),
-          borderRadius: BorderRadius.circular(25),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            for (final path in _dockIcons)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Image.asset(path, width: 50, height: 50),
+    final m = HomeMetrics(MediaQuery.sizeOf(context), MediaQuery.paddingOf(context));
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            left: m.dockSide,
+            right: m.dockSide,
+            bottom: m.dockBottom,
+            height: m.dockHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.grey.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(m.dockRadius),
               ),
-          ],
-        ),
+            ),
+          ),
+          for (var col = 0; col < _dockIcons.length; col++)
+            Positioned(
+              left: m.columnCenter(col) - m.iconSize / 2,
+              bottom: m.dockBottom + (m.dockHeight - m.iconSize) / 2,
+              width: m.iconSize,
+              height: m.iconSize,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(m.iconRadius),
+                child: Image.asset(_dockIcons[col], fit: BoxFit.cover),
+              ),
+            ),
+        ],
       ),
     );
   }
-}
-
-/// Размеры сетки, зависящие от экрана.
-class _GridSizes {
-  _GridSizes(Size screen)
-      : iconSize = (screen.width / 13) * 2,
-        spacing = (screen.width / 13) / 2,
-        heightSpace = screen.height * 0.045,
-        screenHeight = screen.height;
-
-  final double iconSize;
-  final double spacing;
-  final double heightSpace;
-  final double screenHeight;
-
-  double get cellHeight => iconSize + heightSpace;
 }
 
 /// Страница иконок 4×N. Подклассы задают только жесты на иконке.
@@ -273,56 +330,54 @@ abstract class BasePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sizes = _GridSizes(MediaQuery.of(context).size);
+    final m = HomeMetrics(MediaQuery.sizeOf(context), MediaQuery.paddingOf(context));
 
     // Прозрачный цвет нужен: он делает всю страницу «попадаемой» для касаний.
     return ColoredBox(
       color: Colors.transparent,
-      child: Padding(
-        padding: EdgeInsets.only(right: sizes.spacing, left: sizes.spacing, top: sizes.heightSpace),
-        child: GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4),
-          itemCount: icons.length,
-          itemBuilder: (context, index) => _buildItem(context, index, sizes),
-        ),
+      child: Stack(
+        children: [
+          for (var i = 0; i < icons.length; i++) _buildItem(context, i, m),
+        ],
       ),
     );
   }
 
-  Widget _buildItem(BuildContext context, int index, _GridSizes sizes) {
+  Widget _buildItem(BuildContext context, int index, HomeMetrics m) {
     final iconKey = GlobalKey();
     final icon = ClipRRect(
       key: iconKey,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(m.iconRadius),
       child: Image.asset(
         icons[index].asset,
-        width: sizes.iconSize,
-        height: sizes.iconSize,
+        width: m.iconSize,
+        height: m.iconSize,
         fit: BoxFit.cover,
       ),
     );
 
-    return Center(
-      child: SizedBox(
-        width: (sizes.screenHeight - sizes.iconSize) / 4,
-        height: sizes.cellHeight,
-        child: Column(
-          children: [
-            wrapIcon(context, index, icon, iconKey, sizes.iconSize),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: sizes.spacing),
-              child: FittedBox(
-                fit: BoxFit.none,
-                child: Text(
-                  icons[index].label,
-                  style: const TextStyle(fontSize: 7, color: Colors.white),
-                ),
-              ),
+    return Positioned(
+      left: m.columnCenter(index % 4) - m.labelWidth / 2,
+      top: m.rowTop(index ~/ 4),
+      width: m.labelWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          wrapIcon(context, index, icon, iconKey, m.iconSize),
+          SizedBox(height: m.labelGap),
+          Text(
+            icons[index].label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: m.labelSize,
+              height: 1.25,
+              letterSpacing: 0,
+              color: Colors.white,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

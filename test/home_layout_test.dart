@@ -1,0 +1,81 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:untitled1/home_screen.dart';
+
+Finder _icon(String asset) => find.byWidgetPredicate(
+      (w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == asset,
+    );
+
+/// (размер экрана, строка состояния сверху)
+const _screens = {
+  'iPhone SE (375×667)': (Size(375, 667), 20.0),
+  'маленький 320×568': (Size(320, 568), 20.0),
+  'Android 360×800': (Size(360, 800), 24.0),
+  'iPhone 14 (390×844)': (Size(390, 844), 47.0),
+  'iPhone XR (414×896)': (Size(414, 896), 44.0),
+  'iPhone 15 Pro Max (430×932)': (Size(430, 932), 59.0),
+  'окно браузера 1280×720': (Size(1280, 720), 0.0),
+};
+
+Future<void> _pump(WidgetTester tester, Size size, double top) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  tester.view.padding = FakeViewPadding(top: top);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const CupertinoApp(home: MyPageView()));
+  await tester.pump();
+}
+
+void main() {
+  test('эталон 414×896: иконка как на видео iPhone', () {
+    final m = HomeMetrics(const Size(414, 896), const EdgeInsets.only(top: 44));
+    expect(m.iconSize, closeTo(63.6, 0.5));
+    expect(m.columnCenter(0) - m.iconSize / 2, closeTo(32.2, 1.5));
+    expect(m.rowTop(0), closeTo(71.3, 0.5));
+    expect(m.labelSize, 13);
+    expect(m.dockSide, closeTo(12.6, 0.1));
+  });
+
+  for (final entry in _screens.entries) {
+    final (size, top) = entry.value;
+    testWidgets('всё на месте: ${entry.key}', (tester) async {
+      await _pump(tester, size, top);
+      final m = HomeMetrics(size, EdgeInsets.only(top: top));
+      final screen = Offset.zero & size;
+
+      // Все иконки первой страницы на экране, ниже строки состояния, одного размера.
+      final images = tester.widgetList<Image>(find.byWidgetPredicate((w) =>
+          w is Image && w.image is AssetImage && (w.image as AssetImage).assetName.contains('images1/')));
+      expect(images.length, 24);
+      for (final img in images) {
+        final r = tester.getRect(find.byWidget(img));
+        expect(screen.contains(r.topLeft) && screen.contains(r.bottomRight), isTrue, reason: '$r вне экрана');
+        expect(r.top, greaterThanOrEqualTo(top), reason: 'иконка под строкой состояния');
+        expect(r.width, closeTo(m.iconSize, 0.01));
+      }
+
+      // Подписи не налезают на следующий ряд, последний ряд — выше дока.
+      final firstLabel = tester.getRect(find.text('Погода'));
+      expect(firstLabel.bottom, lessThan(m.rowTop(1)), reason: 'подпись налезает на ряд ниже');
+      final lastLabel = tester.getRect(find.text('Health'));
+      expect(lastLabel.bottom, lessThan(m.dockTop), reason: 'последний ряд заходит на док');
+
+      // Длинная подпись обрезается в пределах своей колонки.
+      final long = tester.getRect(find.text('Налаштування'));
+      expect(long.width, lessThanOrEqualTo(m.labelWidth + 0.01));
+
+      // Иконки дока под колонками сетки.
+      final dockPhone = tester.getRect(_icon('assets/lowbarimages/phone.png'));
+      final weather = tester.getRect(_icon('assets/images1/weather.png'));
+      expect(dockPhone.center.dx, closeTo(weather.center.dx, 0.5));
+      expect(dockPhone.top, greaterThan(m.dockTop));
+    });
+  }
+
+  testWidgets('в широком окне иконки не раздуваются', (tester) async {
+    await _pump(tester, const Size(1280, 720), 0);
+    final r = tester.getRect(_icon('assets/images1/weather.png'));
+    expect(r.width, lessThan(70));
+  });
+}

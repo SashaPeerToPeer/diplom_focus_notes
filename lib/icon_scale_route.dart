@@ -247,7 +247,8 @@ class _AppLaunchFrame extends StatelessWidget {
 
   /// Радиус углов иконки и радиус карточки во весь экран
   /// (примерно как у скруглённых углов дисплея iPhone).
-  static const double _iconRadius = 14;
+  /// Скругление иконки — доля стороны, как у iOS (≈ 22 %).
+  static const double _iconRadiusFactor = 0.2237;
   static const double _fullRadius = 40;
 
   @override
@@ -273,7 +274,7 @@ class _AppLaunchFrame extends StatelessWidget {
 
     final contentOpacity = smooth(0.2, 0.35);
     // У открытого экрана углы прямые; во время анимации — скруглённые.
-    final radius = completed ? 0.0 : lerpDouble(_iconRadius, _fullRadius, p)!;
+    final radius = completed ? 0.0 : lerpDouble(iconSize * _iconRadiusFactor, _fullRadius, p)!;
 
     return Stack(
       fit: StackFit.expand,
