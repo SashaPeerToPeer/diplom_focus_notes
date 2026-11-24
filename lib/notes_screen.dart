@@ -1,12 +1,79 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'app_settings.dart';
-import 'fake_notes_defaults.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_settings.dart';
+import 'fake_notes_defaults.dart';
+
+// ─────────────────────────────────────────────
+// Внешний вид «Заметок». Размеры (pt) сняты со скриншота iPhone
+// шириной 390 pt с увеличенным размером текста — он примерно на 18%
+// крупнее стандартного iOS. Подгонять под эталон нужно здесь.
+// ─────────────────────────────────────────────
 const Color _notesAccent = Color(0xFFE5BE20);
-const Color _notesScaffoldGray = Color(0xFFF5F5F7);
-const double _kBottomBarHeight = 56;
+const Color _notesScaffoldGray = Color(0xFFF2F2F7); // systemGroupedBackground
+const double _kBottomBarHeight = 49; // высота тулбара iOS
+
+const double _kLargeTitleSize = 38;
+const double _kNavTitleSize = 20;
+const double _kNavActionSize = 20; // «‹ Папки»
+const double _kSectionHeaderSize = 24;
+const double _kRowTitleSize = 20;
+const double _kRowSubtitleSize = 17;
+const double _kSearchTextSize = 20;
+const double _kNavIconSize = 30;
+const double _kToolbarIconSize = 28;
+const double _kNoteDateSize = 15;
+const double _kNoteTitleSize = 32;
+const double _kNoteBodySize = 20;
+
+/// Между датой и текстом в подзаголовке iOS оставляет увеличенный промежуток.
+const String _kDateGap = '  ';
+
+/// Пункт нумерованного списка, как в эталоне: «1.Пиво».
+String _numbered(int index, String item) => '${index + 1}.$item';
+
+const TextStyle _sectionHeaderStyle = TextStyle(
+  fontSize: _kSectionHeaderSize,
+  fontWeight: FontWeight.w700,
+  color: CupertinoColors.black,
+);
+
+/// Тёмные значки строки состояния (время, сеть, заряд) на светлом фоне.
+const SystemUiOverlayStyle _darkStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Color(0x00000000),
+  statusBarIconBrightness: Brightness.dark, // Android
+  statusBarBrightness: Brightness.light, // iOS
+);
+
+const List<String> _monthsGenitiveRu = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+/// Дата над текстом заметки, как в iOS: «15 января 2026 г. в 12:30».
+/// Время у фейковых данных не хранится, поэтому оно берётся стабильное
+/// «случайное» из [seed] — при каждом открытии одно и то же.
+String _noteDateLabel(DateTime date, String seed) {
+  final hash = seed.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0x7fffffff);
+  final hour = 9 + hash % 13; // 9..21
+  final minute = (hash ~/ 13) % 60;
+  final mm = minute.toString().padLeft(2, '0');
+  return '${date.day} ${_monthsGenitiveRu[date.month - 1]} ${date.year} г. в $hour:$mm';
+}
+
+/// «dd.mm.yyyy» (или «dd.mm.yy») → дата.
+DateTime? _parseDateToken(String token) {
+  final parts = token.split('.');
+  if (parts.length != 3) return null;
+  final d = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  final y = int.tryParse(parts[2]);
+  if (d == null || m == null || y == null) return null;
+  return DateTime(y < 100 ? 2000 + y : y, m, d);
+}
 
 String _notesCount(int n) {
   if (n % 10 == 1 && n % 100 != 11) return '$n заметка';
@@ -15,15 +82,14 @@ String _notesCount(int n) {
 }
 
 
-String _yy2(int year) => (year % 100).toString().padLeft(2, '0');
+String _yyyy(int year) => year.toString().padLeft(4, '0');
 
-/// ✅ дата на 1 день меньше, чем у заметки n (dd.mm.yy)
+/// Дата на 1 день меньше, чем у заметки n (dd.mm.yyyy).
 String _dateTokenMinusOneDay(FakeNoteSettings n) {
   final dt = DateTime(n.year, n.month, n.day).subtract(const Duration(days: 1));
   final dd = dt.day.toString().padLeft(2, '0');
   final mm = dt.month.toString().padLeft(2, '0');
-  final yy = (dt.year % 100).toString().padLeft(2, '0');
-  return '$dd.$mm.$yy';
+  return '$dd.$mm.${_yyyy(dt.year)}';
 }
 
 class _NoteItem extends StatelessWidget {
@@ -42,13 +108,13 @@ class _NoteItem extends StatelessWidget {
     return CupertinoListTile.notched(
       title: Text(
         title,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        style: const TextStyle(fontSize: _kRowTitleSize, fontWeight: FontWeight.w600),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(fontSize: 17, color: CupertinoColors.secondaryLabel),
+        style: const TextStyle(fontSize: _kRowSubtitleSize, color: CupertinoColors.secondaryLabel),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -63,43 +129,59 @@ class _NotesBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: _notesScaffoldGray.withOpacity(0.92),
-        border: const Border(top: BorderSide(color: CupertinoColors.separator, width: 0.3)),
+    return _BlurredToolbar(
+      child: Row(
+        children: [
+          const SizedBox(width: 44),
+          Expanded(
+            child: Center(
+              child: Text(
+                _notesCount(count),
+                style: const TextStyle(fontSize: 12, color: CupertinoColors.label),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            height: 44,
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              onPressed: () {},
+              child: const Icon(CupertinoIcons.square_pencil, color: _notesAccent, size: _kToolbarIconSize),
+            ),
+          ),
+        ],
       ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: _kBottomBarHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                const SizedBox(width: 44),
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      _notesCount(count),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                        color: CupertinoColors.tertiaryLabel,
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minSize: 0,
-                    onPressed: () {},
-                    child: const Icon(CupertinoIcons.create, color: _notesAccent, size: 28),
-                  ),
-                ),
-              ],
+    );
+  }
+}
+
+/// Нижний тулбар iOS: полупрозрачный, с размытием того, что под ним,
+/// и тонкой линией сверху.
+class _BlurredToolbar extends StatelessWidget {
+  const _BlurredToolbar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _notesScaffoldGray.withValues(alpha: 0.8),
+            border: const Border(top: BorderSide(color: CupertinoColors.separator, width: 0.33)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: _kBottomBarHeight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: child,
+              ),
             ),
           ),
         ),
@@ -234,6 +316,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
       String noteTitle,
       List<String> list, {
         required bool numbered,
+        DateTime? date,
       }) {
     Navigator.of(context).push(
       CupertinoPageRoute(
@@ -241,6 +324,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
           noteTitle: noteTitle,
           myList: list,
           numbered: numbered,
+          date: date,
         ),
       ),
     );
@@ -255,6 +339,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
         n.title.trim(),
         n.list,
         numbered: false,
+        date: DateTime(n.year, n.month, n.day),
       ),
     );
   }
@@ -271,8 +356,9 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
       items.add(
         _NoteItem(
           title: template.title,
-          subtitle: '$dateToken ${zametkiList.isNotEmpty ? zametkiList[0] : ''}',
-          onTap: () => openNoteDetailScreen(context, template.title, zametkiList, numbered: true),
+          subtitle: '$dateToken$_kDateGap${zametkiList.isNotEmpty ? _numbered(0, zametkiList[0]) : ''}',
+          onTap: () => openNoteDetailScreen(context, template.title, zametkiList,
+              numbered: true, date: _parseDateToken(dateToken)),
         ),
       );
     }
@@ -316,8 +402,9 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
       pinnedWidgets.add(
         _NoteItem(
           title: template.title,
-          subtitle: '$tokenForPinnedTemplates ${zametkiList.isNotEmpty ? zametkiList[0] : ''}',
-          onTap: () => openNoteDetailScreen(context, template.title, zametkiList, numbered: true),
+          subtitle: '$tokenForPinnedTemplates$_kDateGap${zametkiList.isNotEmpty ? _numbered(0, zametkiList[0]) : ''}',
+          onTap: () => openNoteDetailScreen(context, template.title, zametkiList,
+              numbered: true, date: _parseDateToken(tokenForPinnedTemplates)),
         ),
       );
     }
@@ -386,12 +473,12 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
       templateDateToken = currentYearByMonth[newestMonthInCurrentYear]!.first.displayDateToken;
     } else {
       if (maxYearWithNotes == null) {
-        templateDateToken = '10.01.${_yy2(currentYear)}';
+        templateDateToken = '10.01.${_yyyy(currentYear)}';
       } else {
         final targetYear = maxYearWithNotes!;
         final yearNotes = otherYears[targetYear] ?? <FakeNoteSettings>[];
         templateDateToken =
-        yearNotes.isNotEmpty ? yearNotes.first.displayDateToken : '10.01.${_yy2(targetYear)}';
+        yearNotes.isNotEmpty ? yearNotes.first.displayDateToken : '10.01.${_yyyy(targetYear)}';
       }
     }
 
@@ -437,18 +524,18 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
               _savePinnedExpanded();
             },
             child: Padding(
-              padding: const EdgeInsets.only(left: 0, right: 16, top: 10, bottom: 6),
+              padding: const EdgeInsets.only(left: 0, right: 16, top: 0, bottom: 6),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Закреплено', style: TextStyle(fontSize: 24)),
+                  const Text('Закреплено', style: _sectionHeaderStyle),
                   AnimatedBuilder(
                     animation: _pinnedAnim,
                     builder: (context, _) {
                       final angle = (-1.57079632679) * (1.0 - _pinnedAnim.value);
                       return Transform.rotate(
                         angle: angle,
-                        child: const Icon(CupertinoIcons.chevron_down, size: 24, color: _notesAccent),
+                        child: const Icon(CupertinoIcons.chevron_down, size: 20, color: _notesAccent),
                       );
                     },
                   ),
@@ -486,8 +573,8 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
           CupertinoListSection.insetGrouped(
             hasLeading: false,
             header: Padding(
-              padding: const EdgeInsets.only(left: 0, top: 10, bottom: 6),
-              child: Text(monthNameRu(month), style: const TextStyle(fontSize: 24)),
+              padding: const EdgeInsets.only(left: 0, top: 0, bottom: 6),
+              child: Text(monthNameRu(month), style: _sectionHeaderStyle),
             ),
             children: children,
           ),
@@ -499,8 +586,8 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
           CupertinoListSection.insetGrouped(
             hasLeading: false,
             header: const Padding(
-              padding: EdgeInsets.only(left: 0, top: 10, bottom: 6),
-              child: Text('Январь', style: TextStyle(fontSize: 24)),
+              padding: EdgeInsets.only(left: 0, top: 0, bottom: 6),
+              child: Text('Январь', style: _sectionHeaderStyle),
             ),
             children: templatesAfter2Items,
           ),
@@ -529,8 +616,8 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
           CupertinoListSection.insetGrouped(
             hasLeading: false,
             header: Padding(
-              padding: const EdgeInsets.only(left: 0, top: 10, bottom: 6),
-              child: Text('$year', style: const TextStyle(fontSize: 24)),
+              padding: const EdgeInsets.only(left: 0, top: 0, bottom: 6),
+              child: Text('$year', style: _sectionHeaderStyle),
             ),
             children: children,
           ),
@@ -554,17 +641,20 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
         scaffoldBackgroundColor: _notesScaffoldGray,
         barBackgroundColor: _notesScaffoldGray,
         textTheme: const CupertinoTextThemeData(
-          navTitleTextStyle: TextStyle(inherit: false, fontSize: 22, fontWeight: FontWeight.w600, color: Color(0xff000000)),
+          navTitleTextStyle: TextStyle(
+              inherit: false, fontSize: _kNavTitleSize, fontWeight: FontWeight.w600, color: Color(0xff000000)),
           navLargeTitleTextStyle: TextStyle(
               inherit: false,
-              fontSize: 40,
+              fontSize: _kLargeTitleSize,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.37,
               color: Color(0xff000000)),
-          navActionTextStyle: TextStyle(inherit: false, fontSize: 17, color: _notesAccent),
+          navActionTextStyle: TextStyle(inherit: false, fontSize: _kNavActionSize, color: _notesAccent),
         ),
       ),
-      child: CupertinoPageScaffold(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _darkStatusBar,
+        child: CupertinoPageScaffold(
         backgroundColor: _notesScaffoldGray,
         child: Stack(
           children: [
@@ -574,25 +664,24 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
                   backgroundColor: _notesScaffoldGray,
                   border: null,
                   stretch: true,
+                  previousPageTitle: 'Папки',
                   largeTitle: const Text('Заметки'),
                   trailing: CupertinoButton(
                     padding: EdgeInsets.zero,
-                    minSize: 0,
+                    minimumSize: Size.zero,
                     onPressed: () {},
-                    child: const Icon(CupertinoIcons.ellipsis_circle, size: 30, color: _notesAccent),
+                    child: const Icon(CupertinoIcons.ellipsis_circle, size: _kNavIconSize, color: _notesAccent),
                   ),
                 ),
-                CupertinoSliverRefreshControl(onRefresh: _reloadAll),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: CupertinoSearchTextField(
                       placeholder: 'Поиск',
-                      style: const TextStyle(fontSize: 20),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      style: const TextStyle(fontSize: _kSearchTextSize),
                       onSubmitted: (query) {},
                       suffixIcon:
-                      const Icon(CupertinoIcons.mic_fill, color: CupertinoColors.tertiaryLabel, size: 24),
+                      const Icon(CupertinoIcons.mic_fill, color: CupertinoColors.secondaryLabel, size: 20),
                       suffixMode: OverlayVisibilityMode.always,
                     ),
                   ),
@@ -610,6 +699,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -619,60 +709,121 @@ class NoteDetailScreen extends StatelessWidget {
   final List<String> myList;
   final bool numbered;
 
+  /// Дата над текстом; без неё строка с датой не показывается.
+  final DateTime? date;
+
   const NoteDetailScreen({
+    super.key,
     required this.noteTitle,
     required this.myList,
     required this.numbered,
+    this.date,
   });
 
   @override
   Widget build(BuildContext context) {
     final body = numbered
-        ? myList.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n')
+        ? myList.asMap().entries.map((e) => _numbered(e.key, e.value)).join('\n')
         : myList.join('\n');
+    final bottomInset = _kBottomBarHeight + MediaQuery.of(context).padding.bottom;
 
     return CupertinoTheme(
-      data: CupertinoThemeData(primaryColor: _notesAccent),
-      child: CupertinoPageScaffold(
-        backgroundColor: CupertinoColors.systemBackground,
-        navigationBar: CupertinoNavigationBar(
-          backgroundColor: CupertinoColors.systemBackground,
-          previousPageTitle: "Заметки",
-          border: null,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+      data: const CupertinoThemeData(primaryColor: _notesAccent),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _darkStatusBar,
+        child: CupertinoPageScaffold(
+          backgroundColor: CupertinoColors.white,
+          navigationBar: CupertinoNavigationBar(
+            backgroundColor: CupertinoColors.white,
+            previousPageTitle: 'Заметки',
+            border: null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  onPressed: () {},
+                  child: const Icon(CupertinoIcons.share, size: _kNavIconSize - 2, color: _notesAccent),
+                ),
+                const SizedBox(width: 16),
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  onPressed: () {},
+                  child: const Icon(CupertinoIcons.ellipsis_circle, size: _kNavIconSize, color: _notesAccent),
+                ),
+              ],
+            ),
+          ),
+          child: Stack(
             children: [
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minSize: 0,
-                onPressed: () {},
-                child: const Icon(CupertinoIcons.share, size: 26, color: _notesAccent),
+              SafeArea(
+                top: false,
+                bottom: false,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (date != null)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              _noteDateLabel(date!, noteTitle + body),
+                              style: const TextStyle(fontSize: _kNoteDateSize, color: CupertinoColors.secondaryLabel),
+                            ),
+                          ),
+                        ),
+                      if (noteTitle.trim().isNotEmpty) ...[
+                        Text(
+                          noteTitle,
+                          style: const TextStyle(fontSize: _kNoteTitleSize, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      Text(body, style: const TextStyle(fontSize: _kNoteBodySize, height: 1.3)),
+                    ],
+                  ),
+                ),
               ),
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minSize: 0,
-                onPressed: () {},
-                child: const Icon(CupertinoIcons.ellipsis_circle, size: 26, color: _notesAccent),
+              const Align(
+                alignment: Alignment.bottomCenter,
+                child: _NoteDetailToolbar(),
               ),
             ],
           ),
         ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (noteTitle.trim().isNotEmpty) ...[
-                  Text(noteTitle, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                ],
-                Text(body, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w400, height: 1.35)),
-              ],
+      ),
+    );
+  }
+}
+
+/// Нижняя панель открытой заметки: чек-лист, камера, рисование, новая заметка.
+class _NoteDetailToolbar extends StatelessWidget {
+  const _NoteDetailToolbar();
+
+  @override
+  Widget build(BuildContext context) {
+    const icons = [
+      CupertinoIcons.checkmark_circle,
+      CupertinoIcons.camera,
+      CupertinoIcons.pencil_circle,
+      CupertinoIcons.square_pencil,
+    ];
+    return _BlurredToolbar(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final icon in icons)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              onPressed: () {},
+              child: Icon(icon, color: _notesAccent, size: _kToolbarIconSize),
             ),
-          ),
-        ),
+        ],
       ),
     );
   }

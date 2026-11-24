@@ -68,12 +68,12 @@ class FakeNoteSettings {
   String get displayDateToken {
     final dd = day.toString().padLeft(2, '0');
     final mm = month.toString().padLeft(2, '0');
-    final yy = (year % 100).toString().padLeft(2, '0');
-    return '$dd.$mm.$yy';
+    return '$dd.$mm.$year';
   }
 
   /// subtitle всегда: "dd.mm.yy текст"
-  String get displaySubtitle => '${displayDateToken} ${_subtitleText}';
+  /// Между датой и текстом — увеличенный промежуток, как в iOS.
+  String get displaySubtitle => '$displayDateToken  $_subtitleText';
 
   // ───────────────
   // Persist (простая строковая сериализация)
