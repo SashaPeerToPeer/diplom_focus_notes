@@ -197,13 +197,16 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
   String _subtitle(HomeIcon icon, int cell) {
     final draft = _draft;
     final parts = <String>[];
-    if (draft.isIconImageChanged(icon)) parts.add('своя картинка');
-    if (draft.isIconLabelChanged(icon)) parts.add('стандартная подпись «${icon.label}»');
+    // Цифра — первой: самое важное для фокусника и не должна обрезаться.
     if (_tab <= 1) {
       final digit = _tab == 1 && cell == 9 ? 0 : digitForIconIndex(cell);
       if (digit != null) parts.add('цифра $digit');
     }
-    return parts.isEmpty ? 'стандартная' : parts.join(' · ');
+    if (draft.isIconImageChanged(icon)) parts.add('своя картинка');
+    // Стандартное название видно в меню иконки.
+    if (draft.isIconLabelChanged(icon)) parts.add('своя подпись');
+    if (!draft.isIconChanged(icon)) parts.add('стандартная');
+    return parts.join(' · ');
   }
 
   @override
@@ -243,7 +246,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
                 ),
               ),
               CupertinoListSection.insetGrouped(
-                header: Text('${_tabNames[_tab].toUpperCase()} · ${_icons.length}'),
+                header: SectionHeader('${_tabNames[_tab]} · ${_icons.length}'),
                 children: [
                   for (var i = 0; i < _icons.length; i++)
                     _iconTile(_icons[i], _tab == 3 ? i : _firstCell + i, draft),

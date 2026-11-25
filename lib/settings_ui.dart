@@ -2,6 +2,41 @@ import 'package:flutter/cupertino.dart';
 
 /// Общие кусочки экранов настроек оформления.
 
+/// Заголовок раздела, как в настройках iOS: мелкий серый, заглавными.
+class SectionHeader extends StatelessWidget {
+  const SectionHeader(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0,
+        color: CupertinoColors.secondaryLabel,
+      ),
+    );
+  }
+}
+
+/// Пояснение под разделом, как в настройках iOS: мелкий серый текст.
+class SectionFooter extends StatelessWidget {
+  const SectionFooter(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: const TextStyle(fontSize: 13, letterSpacing: 0, color: CupertinoColors.secondaryLabel),
+    );
+  }
+}
+
 /// Диалог «Сохранить изменения?» при уходе с экрана.
 /// Возвращает `true` — сохранить, `false` — не сохранять, `null` — остаться.
 Future<bool?> askSaveChanges(BuildContext context) {

@@ -92,8 +92,8 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
           child: ListView(
             children: [
               CupertinoListSection.insetGrouped(
-                header: const Text('ОБОИ'),
-                footer: const Text(
+                header: const SectionHeader('Обои'),
+                footer: const SectionFooter(
                   'Фото подгоняется под любой экран: заполняет его целиком и обрезается '
                   'по краям, как обои на iPhone. Те же обои — на экране блокировки.',
                 ),
@@ -126,8 +126,8 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                 ],
               ),
               CupertinoListSection.insetGrouped(
-                header: const Text('ФОТО НА 1-М ЭКРАНЕ'),
-                footer: const Text('Большое фото в виджете «Фото» рядом с «Погодой». '
+                header: const SectionHeader('Фото на 1-м экране'),
+                footer: const SectionFooter('Большое фото в виджете «Фото» рядом с «Погодой». '
                     'Обрезается до квадрата по центру.'),
                 children: [
                   Padding(
@@ -168,7 +168,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                 ],
               ),
               CupertinoListSection.insetGrouped(
-                header: const Text('ИКОНКИ'),
+                header: const SectionHeader('Иконки'),
                 children: [
                   ValueListenableBuilder<AppearanceData>(
                     valueListenable: _store,
