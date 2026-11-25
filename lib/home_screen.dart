@@ -5,80 +5,11 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
+import 'home_defaults.dart';
 import 'icon_scale_route.dart';
 import 'notes_screen.dart';
 import 'trick_logic.dart';
 import 'welcome_screen.dart';
-
-/// Иконки с подписями на домашнем экране.
-typedef HomeIcon = ({String asset, String label});
-
-/// Первая страница: ячейки 0–7 заняты виджетами «Погода» и «Фото» (2×2),
-/// иконки начинаются с ячейки 8 — блок цифр (ячейки 13–15, 17–19, 21–23)
-/// остаётся на тех же местах экрана.
-const int _page1FirstCell = 8;
-
-/// Фото в виджете «Фото».
-const String _photoWidgetAsset = 'assets/widgets/photo_widget.jpg';
-
-const List<HomeIcon> _page1Icons = [
-  (asset: 'assets/images1/facetime.png', label: 'FaceTime'),
-  (asset: 'assets/images1/itunes.png', label: 'iTunes Store'),
-  (asset: 'assets/images1/photo.png', label: 'Фото'),
-  (asset: 'assets/images1/mail.png', label: 'Пошта'),
-  (asset: 'assets/images1/measure.png', label: 'Рулетка'),
-  (asset: 'assets/images1/reminders.png', label: 'Нагадування'),
-  (asset: 'assets/images1/clock.png', label: 'Годинник'),
-  (asset: 'assets/images1/apple-tv.png', label: 'TV'),
-  (asset: 'assets/images1/podcasts.png', label: 'Подкасти'),
-  (asset: 'assets/images1/app-store.png', label: 'App Store'),
-  (asset: 'assets/images1/apple-map.png', label: 'Карти'),
-  (asset: 'assets/images1/apple-music.png', label: 'Музика'),
-  (asset: 'assets/images1/wallet.png', label: 'Wallet'),
-  (asset: 'assets/images1/settings.png', label: 'Налаштування'),
-  (asset: 'assets/images1/Gooogle_aut.png', label: 'Authenticator'),
-  (asset: 'assets/images1/health.png', label: 'Health'),
-];
-
-const List<HomeIcon> _page2Icons = [
-  (asset: 'assets/images2/instagram.png', label: 'Instagram'),
-  (asset: 'assets/images2/vodafone.png', label: 'My Vodafone'),
-  (asset: 'assets/images2/binance.png', label: 'Binance'),
-  (asset: 'assets/images2/tiktok-app-icon.png', label: 'TikTok'),
-  (asset: 'assets/images2/zen.png', label: 'ZEN.COM'),
-  (asset: 'assets/images2/Bolt.png', label: 'Bolt'),
-  (asset: 'assets/images2/discord-square-color-icon.png', label: 'Discord'),
-  (asset: 'assets/images2/oshad.png', label: 'Ощад'),
-  (asset: 'assets/images2/GJamboard.png', label: 'Jamboard'),
-  (asset: 'assets/images2/googlesheets.png', label: 'Таблицi'),
-  (asset: 'assets/images2/reddit.png', label: 'Reddit'),
-  (asset: 'assets/images2/snapchat.png', label: 'Snapchat'),
-  (asset: 'assets/images2/telega.png', label: 'Telegram'),
-  (asset: 'assets/images2/diya.png', label: 'Дiя'),
-  (asset: 'assets/images2/word.png', label: 'Word'),
-  (asset: 'assets/images2/mono.png', label: 'monobank'),
-  (asset: 'assets/images2/privat24.png', label: 'Privat24'),
-  (asset: 'assets/images2/steam.png', label: 'Steam'),
-  (asset: 'assets/images2/GClassRoom.png', label: 'Classroom'),
-  (asset: 'assets/images2/viber.png', label: 'Viber'),
-  (asset: 'assets/images2/zoom (1).png', label: 'Zoom'),
-  (asset: 'assets/images2/spotyfi.webp', label: 'Spotify'),
-  (asset: 'assets/images2/1inch.png', label: '1inch'),
-  (asset: 'assets/images2/novaposhta.png', label: 'Нова Пошта'),
-];
-
-const List<HomeIcon> _page3Icons = [
-  (asset: 'assets/images3/notes.png', label: 'Нотатки'),
-];
-
-const List<String> _dockIcons = [
-  'assets/lowbarimages/phone.png',
-  'assets/lowbarimages/safari.png',
-  'assets/lowbarimages/ios-message.png',
-  'assets/lowbarimages/camera.png',
-];
-
-const String _background = 'assets/background/background.jpg';
 
 /// Индексы иконок, с которых начат свайп на первой и второй странице.
 /// Обнуляются при старте показа (см. WelcomeScreen).
@@ -126,10 +57,10 @@ class _MyPageViewState extends State<MyPageView> {
 
   Future<void> _precacheImages() async {
     final paths = [
-      _background,
-      ..._dockIcons,
-      for (final icon in [..._page1Icons, ..._page2Icons, ..._page3Icons]) icon.asset,
-      _photoWidgetAsset,
+      kDefaultWallpaperAsset,
+      for (final icon in kDockIcons) icon.asset,
+      for (final icon in [...kPage1Icons, ...kPage2Icons, ...kPage3Icons]) icon.asset,
+      kDefaultPhotoWidgetAsset,
     ];
     for (final path in paths) {
       if (!mounted) return;
@@ -180,7 +111,7 @@ class _MyPageViewState extends State<MyPageView> {
         child: LaunchBackdropView(
           background: Container(
             decoration: const BoxDecoration(
-              image: DecorationImage(image: AssetImage(_background), fit: BoxFit.cover),
+              image: DecorationImage(image: AssetImage(kDefaultWallpaperAsset), fit: BoxFit.cover),
             ),
           ),
           foreground: Stack(
@@ -313,7 +244,7 @@ class _Dock extends StatelessWidget {
               ),
             ),
           ),
-          for (var col = 0; col < _dockIcons.length; col++)
+          for (var col = 0; col < kDockIcons.length; col++)
             Positioned(
               left: m.columnCenter(col) - m.iconSize / 2,
               bottom: m.dockBottom + (m.dockHeight - m.iconSize) / 2,
@@ -321,7 +252,7 @@ class _Dock extends StatelessWidget {
               height: m.iconSize,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(m.iconRadius),
-                child: Image.asset(_dockIcons[col], fit: BoxFit.cover),
+                child: Image.asset(kDockIcons[col].asset, fit: BoxFit.cover),
               ),
             ),
         ],
@@ -499,7 +430,7 @@ Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
 /// ничего не открывает: галерея пока заглушка (см. gallery_screen.dart).
 class Page1 extends BasePage {
   const Page1({super.key, required this.onIconDown})
-      : super(icons: _page1Icons, firstCell: _page1FirstCell);
+      : super(icons: kPage1Icons, firstCell: kPage1FirstCell);
 
   final IconDownCallback onIconDown;
 
@@ -532,7 +463,7 @@ class Page1 extends BasePage {
         label: 'Фото',
         child: ClipRRect(
           borderRadius: BorderRadius.circular(m.widgetRadius),
-          child: Image.asset(_photoWidgetAsset, fit: BoxFit.cover),
+          child: Image.asset(kDefaultPhotoWidgetAsset, fit: BoxFit.cover),
         ),
       ),
     ];
@@ -546,7 +477,7 @@ class Page1 extends BasePage {
 
 /// Вторая страница: свайп, начатый с иконки, задаёт вторую цифру.
 class Page2 extends BasePage {
-  const Page2({super.key, required this.onIconDown}) : super(icons: _page2Icons);
+  const Page2({super.key, required this.onIconDown}) : super(icons: kPage2Icons);
 
   final IconDownCallback onIconDown;
 
@@ -558,7 +489,7 @@ class Page2 extends BasePage {
 
 /// Третья страница: «Нотатки» открывают заметки с подставленным предметом.
 class Page3 extends BasePage {
-  const Page3({super.key}) : super(icons: _page3Icons);
+  const Page3({super.key}) : super(icons: kPage3Icons);
 
   @override
   Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
