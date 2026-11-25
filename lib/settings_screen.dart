@@ -233,14 +233,28 @@ class _TemplateFormScreenState extends State<TemplateFormScreen> {
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
         middle: Text(_isNew ? "Додати шаблон" : "Редагувати шаблон"),
-        trailing: _isNew
-            ? null
-            : CupertinoButton(
+        // Сохранить можно и сверху — не нужно листать длинный список вниз.
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!_isNew) ...[
+              CupertinoButton(
                 padding: EdgeInsets.zero,
                 minimumSize: Size.zero,
                 onPressed: _delete,
                 child: const Icon(CupertinoIcons.delete, color: CupertinoColors.destructiveRed),
               ),
+              const SizedBox(width: 18),
+            ],
+            CupertinoButton(
+              key: const ValueKey('template-save-top'),
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              onPressed: _save,
+              child: const Text("Зберегти", style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
       ),
       child: SafeArea(
         child: SingleChildScrollView(
