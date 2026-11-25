@@ -274,6 +274,8 @@ class _Dock extends StatelessWidget {
 abstract class BasePage extends StatelessWidget {
   const BasePage({super.key, required this.icons, required this.look, this.firstCell = 0});
 
+  /// Иконки, которые стоят на странице, по порядку ячеек (уже с учётом
+  /// расстановки из настроек).
   final List<HomeIcon> icons;
 
   /// Текущее оформление: свои картинки и подписи поверх значений по умолчанию.
@@ -282,9 +284,9 @@ abstract class BasePage extends StatelessWidget {
   /// Ячейка сетки (0–23), с которой начинаются иконки.
   final int firstCell;
 
-  /// Иконка, которая стоит в ячейке [cell] (с учётом расстановки из
-  /// настроек). Цифра определяется по ячейке, а не по иконке.
-  HomeIcon iconAt(int cell) => look.placed(icons[cell - firstCell]);
+  /// Иконка, которая стоит в ячейке [cell]. Цифра определяется по
+  /// ячейке, а не по иконке.
+  HomeIcon iconAt(int cell) => icons[cell - firstCell];
 
   /// Оборачивает иконку жестами страницы. [cell] — ячейка сетки (0–23):
   /// по ней определяется цифра. [iconKey] стоит на самой иконке, по нему
@@ -442,8 +444,8 @@ Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
 /// левому элементу (виджет «Погода») — выход из показа. Тап по «Фото»
 /// ничего не открывает: галерея пока заглушка (см. gallery_screen.dart).
 class Page1 extends BasePage {
-  const Page1({super.key, required super.look, required this.onIconDown})
-      : super(icons: kPage1Icons, firstCell: kPage1FirstCell);
+  Page1({super.key, required super.look, required this.onIconDown})
+      : super(icons: look.placedAll(kPage1Icons), firstCell: kPage1FirstCell);
 
   final IconDownCallback onIconDown;
 
@@ -490,7 +492,8 @@ class Page1 extends BasePage {
 
 /// Вторая страница: свайп, начатый с иконки, задаёт вторую цифру.
 class Page2 extends BasePage {
-  const Page2({super.key, required super.look, required this.onIconDown}) : super(icons: kPage2Icons);
+  Page2({super.key, required super.look, required this.onIconDown})
+      : super(icons: look.placedAll(kPage2Icons));
 
   final IconDownCallback onIconDown;
 
@@ -500,12 +503,15 @@ class Page2 extends BasePage {
   }
 }
 
-/// Третья страница: «Нотатки» открывают заметки с подставленным предметом.
+/// Третья страница: иконки из настроек. Заметки с подставленным
+/// предметом открывают только «Нотатки» — в какой бы ячейке они ни стояли;
+/// остальные иконки — декорация.
 class Page3 extends BasePage {
-  const Page3({super.key, required super.look}) : super(icons: kPage3Icons);
+  Page3({super.key, required super.look}) : super(icons: look.page3Icons);
 
   @override
   Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
+    if (iconAt(cell).id != kNotesIconId) return icon;
     return GestureDetector(
       onTap: () {
         final noteNumber = calculateNoteNumber(first, second);

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 
 import 'appearance.dart';
 import 'home_defaults.dart';
@@ -18,6 +18,11 @@ import 'trick_logic.dart';
 /// подпись. Цифра для фокуса привязана к месту: иконка, поставленная на
 /// место «Годинника», даёт его цифру.
 ///
+/// Третий экран — без цифр: на него можно добавлять иконки и убирать их.
+/// «Нотатки» стоят только там (их можно переставить в любую ячейку, но
+/// нельзя заменить, убрать или поставить на другой экран) — только они
+/// открывают заметки.
+///
 /// Как и в «Доп. настройки», изменения применяются только по «Сохранить».
 /// Если иконка стоит на экранах 1–3 дважды (док не в счёт), сохранить
 /// нельзя.
@@ -31,6 +36,9 @@ class IconsEditorScreen extends StatefulWidget {
   State<IconsEditorScreen> createState() => _IconsEditorScreenState();
 }
 
+const int _page3Tab = 2;
+const int _dockTab = 3;
+
 /// Цифра, которую даёт ячейка [cell] на вкладке [tab] (null — не цифра).
 int? _digitFor(int tab, int cell) {
   if (tab == 0) return digitForIconIndex(cell);
@@ -41,16 +49,13 @@ int? _digitFor(int tab, int cell) {
 /// Ячейка места номер [i] на вкладке [tab] (для дока — колонка).
 int _cellFor(int tab, int i) => tab == 0 ? kPage1FirstCell + i : i;
 
-/// Где стоит каждая иконка: id иконки → названия экранов (с доком).
-Map<String, List<String>> _whereIcons(AppearanceData look) {
-  final where = <String, List<String>>{};
-  for (var g = 0; g < kAllIconGroups.length; g++) {
-    for (final slot in kAllIconGroups[g]) {
-      where.putIfAbsent(look.placed(slot).id, () => []).add(kIconGroupNames[g]);
-    }
-  }
-  return where;
-}
+/// Ключ места [i] на вкладке [tab]: на экранах 1, 2 и в доке — id места,
+/// на третьем экране — номер ячейки.
+String _slotKey(int tab, int i) => tab == _page3Tab ? 'p3-$i' : kAllIconGroups[tab][i].id;
+
+/// Место [i] на вкладке [tab] отличается от стандартного.
+bool _isChangedAt(AppearanceData look, int tab, int i) =>
+    tab == _page3Tab ? look.isPage3ChangedAt(i) : look.isSlotChanged(kAllIconGroups[tab][i]);
 
 /// «Экран 1, Экран 2» или «Экран 1 ×2».
 String _joinPlaces(List<String> names) {
@@ -69,25 +74,27 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
   late Map<String, Uint8List> _images = Map.of(_store.value.iconImages);
   late Map<String, String> _labels = Map.of(_store.value.iconLabels);
   late Map<String, String> _slots = Map.of(_store.value.slots);
+  late List<String> _page3 = _savedPage3();
   bool _justSaved = false;
+
+  List<String> _savedPage3() => [for (final icon in _store.value.page3Icons) icon.id];
+
+  AppearanceData get _draft =>
+      _store.value.copyWith(iconImages: _images, iconLabels: _labels, slots: _slots, page3: _page3);
 
   bool get _dirty =>
       !mapEquals(_images, _store.value.iconImages) ||
       !mapEquals(_labels, _store.value.iconLabels) ||
-      !mapEquals(_slots, _store.value.slots);
-
-  AppearanceData get _draft =>
-      _store.value.copyWith(iconImages: _images, iconLabels: _labels, slots: _slots);
-
-  List<HomeIcon> get _slotsOfTab => kAllIconGroups[_tab];
+      !mapEquals(_slots, _store.value.slots) ||
+      !listEquals(_draft.page3, _store.value.page3);
 
   void _change(VoidCallback fn) => setState(() {
         _justSaved = false;
         fn();
       });
 
-  /// Поставить иконку [iconId] на место [slotId]. Стандартная расстановка
-  /// не хранится.
+  /// Поставить иконку [iconId] на место [slotId] (экран 1, 2 или док).
+  /// Стандартная расстановка не хранится.
   void _place(String slotId, String iconId) {
     if (slotId == iconId) {
       _slots.remove(slotId);
@@ -96,34 +103,60 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     }
   }
 
-  /// Поменять местами иконки двух мест (перетаскивание на превью).
-  void _swap(String fromSlot, String toSlot) {
+  /// Поменять местами иконки мест [a] и [b] текущей вкладки
+  /// (перетаскивание на превью).
+  void _swap(int a, int b) {
+    if (a == b) return;
+    if (_tab == _page3Tab) {
+      _change(() {
+        final t = _page3[a];
+        _page3[a] = _page3[b];
+        _page3[b] = t;
+      });
+      return;
+    }
     final draft = _draft;
-    final fromIcon = draft.placed(kIconById[fromSlot]!).id;
-    final toIcon = draft.placed(kIconById[toSlot]!).id;
+    final slotA = kAllIconGroups[_tab][a];
+    final slotB = kAllIconGroups[_tab][b];
+    final iconA = draft.placed(slotA).id;
+    final iconB = draft.placed(slotB).id;
     _change(() {
-      _place(fromSlot, toIcon);
-      _place(toSlot, fromIcon);
+      _place(slotA.id, iconB);
+      _place(slotB.id, iconA);
     });
   }
 
   // ── действия с местом ──
 
-  Future<void> _openSlot(HomeIcon slot) async {
+  Future<void> _openAt(int i) async {
+    final tab = _tab;
     final draft = _draft;
-    final icon = draft.placed(slot);
+    final icon = draft.screens[tab][i];
+    final isNotes = icon.id == kNotesIconId;
+    final onPage3 = tab == _page3Tab;
+    final slot = onPage3 ? null : kAllIconGroups[tab][i];
+
+    final String message;
+    if (isNotes) {
+      message = 'Открывают заметки. Стоят только на 3-м экране — '
+          'переставить можно, зажав и перетащив на превью.';
+    } else if (slot == null || icon.id == slot.id) {
+      message = 'Стандартная: «${icon.label}»';
+    } else {
+      message = 'Стандартная на этом месте: «${slot.label}»';
+    }
+
     final action = await showCupertinoModalPopup<String>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
         title: Text(draft.iconLabel(icon)),
-        message: Text(
-          icon.id == slot.id ? 'Стандартная: «${icon.label}»' : 'Стандартная на этом месте: «${slot.label}»',
-        ),
+        message: Text(message),
         actions: [
-          CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(ctx).pop('standard'),
-            child: const Text('Выбрать из стандартных'),
-          ),
+          if (!isNotes)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(ctx).pop('standard'),
+              child: const Text('Выбрать из стандартных'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.of(ctx).pop('image'),
             child: const Text('Выбрать картинку'),
@@ -132,11 +165,23 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
             onPressed: () => Navigator.of(ctx).pop('label'),
             child: const Text('Изменить подпись'),
           ),
-          if (draft.isSlotChanged(slot))
+          if (!onPage3 && draft.isSlotChanged(slot!))
             CupertinoActionSheetAction(
               isDestructiveAction: true,
               onPressed: () => Navigator.of(ctx).pop('reset'),
               child: const Text('Сбросить к стандартной'),
+            ),
+          if (onPage3 && draft.isIconChanged(icon))
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(ctx).pop('reset'),
+              child: const Text('Сбросить картинку и подпись'),
+            ),
+          if (onPage3 && !isNotes)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(ctx).pop('remove'),
+              child: const Text('Убрать с экрана'),
             ),
         ],
         cancelButton: CupertinoActionSheetAction(
@@ -148,29 +193,53 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     if (!mounted) return;
     switch (action) {
       case 'standard':
-        await _chooseStandard(slot);
+        await _chooseStandard(replaceAt: i);
       case 'image':
         await _pickImage(icon);
       case 'label':
         await _rename(icon);
       case 'reset':
-        // На место возвращается стандартная иконка в стандартном виде.
         _change(() {
-          _slots.remove(slot.id);
-          _images.remove(slot.id);
-          _labels.remove(slot.id);
+          if (slot != null) {
+            // На место возвращается стандартная иконка в стандартном виде.
+            _slots.remove(slot.id);
+            _images.remove(slot.id);
+            _labels.remove(slot.id);
+          } else {
+            _images.remove(icon.id);
+            _labels.remove(icon.id);
+          }
         });
+      case 'remove':
+        _change(() => _page3.removeAt(i));
     }
   }
 
-  Future<void> _chooseStandard(HomeIcon slot) async {
+  /// Выбор из стандартных: заменить иконку места [replaceAt] текущей
+  /// вкладки или (без [replaceAt]) добавить на третий экран.
+  Future<void> _chooseStandard({int? replaceAt}) async {
+    final tab = _tab;
     final draft = _draft;
     final chosen = await showCupertinoModalPopup<HomeIcon>(
       context: context,
-      builder: (_) => _StandardPicker(look: draft, current: draft.placed(slot)),
+      builder: (_) => _StandardPicker(
+        look: draft,
+        current: replaceAt == null ? null : draft.screens[tab][replaceAt],
+        forPage3: tab == _page3Tab,
+      ),
     );
     if (chosen == null || !mounted) return;
-    _change(() => _place(slot.id, chosen.id));
+    _change(() {
+      if (tab == _page3Tab) {
+        if (replaceAt == null) {
+          _page3.add(chosen.id);
+        } else {
+          _page3[replaceAt] = chosen.id;
+        }
+      } else {
+        _place(kAllIconGroups[tab][replaceAt!].id, chosen.id);
+      }
+    });
   }
 
   Future<void> _pickImage(HomeIcon icon) async {
@@ -229,7 +298,10 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
         title: const Text('Сбросить все иконки?'),
-        content: const Text('Расстановка, картинки и подписи вернутся к стандартным (после «Сохранить»).'),
+        content: const Text(
+          'Расстановка, картинки и подписи вернутся к стандартным, '
+          'добавленные на 3-й экран иконки уберутся (после «Сохранить»).',
+        ),
         actions: [
           CupertinoDialogAction(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
           CupertinoDialogAction(
@@ -245,6 +317,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _images = {};
         _labels = {};
         _slots = {};
+        _page3 = [for (final icon in kPage3Icons) icon.id];
       });
     }
   }
@@ -253,18 +326,24 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
 
   /// false — не сохранено (есть повторы).
   Future<bool> _save() async {
-    final dups = _draft.duplicates();
+    final draft = _draft;
+    final dups = draft.duplicates();
     if (dups.isNotEmpty) {
       await showMessage(
         context,
         'Нельзя сохранить',
         'Иконка может стоять на экранах только один раз (док не в счёт). Повторяются:\n'
-            '${dups.entries.map((e) => '«${_draft.iconLabel(e.key)}» — ${_joinPlaces(e.value)}').join('\n')}',
+            '${dups.entries.map((e) => '«${draft.iconLabel(e.key)}» — ${_joinPlaces(e.value)}').join('\n')}',
       );
       return false;
     }
-    await _store.save(_draft);
-    if (mounted) setState(() => _justSaved = true);
+    await _store.save(draft);
+    if (mounted) {
+      setState(() {
+        _page3 = _savedPage3();
+        _justSaved = true;
+      });
+    }
     return true;
   }
 
@@ -278,6 +357,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _images = Map.of(_store.value.iconImages);
         _labels = Map.of(_store.value.iconLabels);
         _slots = Map.of(_store.value.slots);
+        _page3 = _savedPage3();
       });
     }
     if (mounted) Navigator.of(context).pop();
@@ -285,27 +365,43 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
 
   // ── экран ──
 
-  String _subtitle(HomeIcon slot, int cell, AppearanceData draft, Map<HomeIcon, List<String>> dups) {
-    final icon = draft.placed(slot);
+  String _subtitle(int i, AppearanceData draft, Map<HomeIcon, List<String>> dups) {
+    final icon = draft.screens[_tab][i];
     final parts = <String>[];
     // Цифра — первой: самое важное для фокусника и не должна обрезаться.
-    final digit = _digitFor(_tab, cell);
+    final digit = _digitFor(_tab, _cellFor(_tab, i));
     if (digit != null) parts.add('цифра $digit');
-    if (dups.containsKey(icon)) parts.add('повтор');
-    if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
+    if (icon.id == kNotesIconId) parts.add('открывают заметки');
+    if (_tab != _dockTab && dups.containsKey(icon)) parts.add('повтор');
+    if (_tab != _page3Tab) {
+      final slot = kAllIconGroups[_tab][i];
+      if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
+    }
     if (draft.isIconImageChanged(icon)) parts.add('своя картинка');
     // Стандартное название видно в меню иконки.
     if (draft.isIconLabelChanged(icon)) parts.add('своя подпись');
-    if (!draft.isSlotChanged(slot)) parts.add('стандартная');
+    if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId)) parts.add('стандартная');
     return parts.join(' · ');
+  }
+
+  String get _hint {
+    if (_tab == _page3Tab) {
+      return 'Нажмите «+», чтобы добавить иконку. «Нотатки» открывают заметки — '
+          'их можно перетащить в любое место этого экрана.';
+    }
+    if (_showDigits && _tab == _dockTab) return 'В доке цифр нет — они на экранах 1 и 2.';
+    return 'Нажмите на иконку, чтобы заменить её или поменять картинку и подпись. '
+        'Зажмите и перетащите на другую — они поменяются местами.';
   }
 
   @override
   Widget build(BuildContext context) {
     final draft = _draft;
     final dups = draft.duplicates();
-    final anyChanged = _images.isNotEmpty || _labels.isNotEmpty || _slots.isNotEmpty;
+    final icons = draft.screens[_tab];
+    final anyChanged = _images.isNotEmpty || _labels.isNotEmpty || _slots.isNotEmpty || draft.isPage3Changed;
     final hasDigits = _tab <= 1;
+    final canAdd = _tab == _page3Tab && icons.length < kMaxIconsPerPage;
 
     return PopScope(
       canPop: !_dirty,
@@ -352,26 +448,42 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
                   look: draft,
                   showDigits: _showDigits,
                   duplicates: dups.keys.toSet(),
-                  onTapSlot: _openSlot,
+                  onTap: _openAt,
                   onSwap: _swap,
+                  onAdd: canAdd ? () => _chooseStandard() : null,
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(32, 10, 32, 0),
                 child: Text(
-                  _showDigits && !hasDigits
-                      ? 'На этом экране цифр нет — они на экранах 1 и 2.'
-                      : 'Нажмите на иконку, чтобы заменить её или поменять картинку и подпись. '
-                          'Зажмите и перетащите на другую — они поменяются местами.',
+                  _hint,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: CupertinoColors.secondaryLabel),
                 ),
               ),
               CupertinoListSection.insetGrouped(
-                header: SectionHeader('${kIconGroupNames[_tab]} · ${_slotsOfTab.length}'),
+                header: SectionHeader('${kIconGroupNames[_tab]} · ${icons.length}'),
+                footer: _tab == _page3Tab && !canAdd
+                    ? const SectionFooter('Экран заполнен: на нём 24 иконки.')
+                    : null,
                 children: [
-                  for (var i = 0; i < _slotsOfTab.length; i++)
-                    _slotTile(_slotsOfTab[i], _cellFor(_tab, i), draft, dups),
+                  for (var i = 0; i < icons.length; i++) _tile(i, icons[i], draft, dups),
+                  if (canAdd)
+                    CupertinoListTile.notched(
+                      key: const ValueKey('add-icon-tile'),
+                      leading: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: CupertinoColors.activeBlue,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(CupertinoIcons.add, size: 18, color: CupertinoColors.white),
+                      ),
+                      leadingSize: 28,
+                      title: const Text('Добавить иконку', style: TextStyle(color: CupertinoColors.activeBlue)),
+                      onTap: () => _chooseStandard(),
+                    ),
                 ],
               ),
               Padding(
@@ -394,11 +506,10 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     );
   }
 
-  Widget _slotTile(HomeIcon slot, int cell, AppearanceData draft, Map<HomeIcon, List<String>> dups) {
-    final icon = draft.placed(slot);
-    final duplicate = _tab != 3 && dups.containsKey(icon);
+  Widget _tile(int i, HomeIcon icon, AppearanceData draft, Map<HomeIcon, List<String>> dups) {
+    final duplicate = _tab != _dockTab && dups.containsKey(icon);
     return CupertinoListTile.notched(
-      key: ValueKey('icon-tile-${slot.id}'),
+      key: ValueKey('icon-tile-${_slotKey(_tab, i)}'),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image(image: draft.iconImage(icon), width: 28, height: 28, fit: BoxFit.cover),
@@ -406,17 +517,17 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       leadingSize: 28,
       title: Text(draft.iconLabel(icon)),
       subtitle: Text(
-        _subtitle(slot, cell, draft, dups),
+        _subtitle(i, draft, dups),
         style: duplicate ? const TextStyle(color: CupertinoColors.destructiveRed) : null,
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (draft.isSlotChanged(slot)) _ChangedDot(color: duplicate ? CupertinoColors.destructiveRed : null),
+          if (_isChangedAt(draft, _tab, i)) _ChangedDot(color: duplicate ? CupertinoColors.destructiveRed : null),
           const CupertinoListTileChevron(),
         ],
       ),
-      onTap: () => _openSlot(slot),
+      onTap: () => _openAt(i),
     );
   }
 }
@@ -480,23 +591,26 @@ class _DuplicatesWarning extends StatelessWidget {
 /// просто вписана в рамку телефона.
 ///
 /// Иконки активной вкладки можно нажать (меню места) и перетащить на
-/// другую иконку той же вкладки — они поменяются местами.
+/// другую иконку той же вкладки — они поменяются местами. На третьем
+/// экране в первой свободной ячейке — «+» ([onAdd]).
 class _EditorPreview extends StatelessWidget {
   const _EditorPreview({
     required this.tab,
     required this.look,
     required this.showDigits,
     required this.duplicates,
-    required this.onTapSlot,
+    required this.onTap,
     required this.onSwap,
+    required this.onAdd,
   });
 
   final int tab;
   final AppearanceData look;
   final bool showDigits;
   final Set<HomeIcon> duplicates;
-  final ValueChanged<HomeIcon> onTapSlot;
-  final void Function(String fromSlot, String toSlot) onSwap;
+  final ValueChanged<int> onTap;
+  final void Function(int from, int to) onSwap;
+  final VoidCallback? onAdd;
 
   static const double _height = 360;
   static const double _frame = 5;
@@ -508,9 +622,11 @@ class _EditorPreview extends StatelessWidget {
     final width = _height * screen.width / screen.height;
     // Во сколько раз превью меньше экрана (FittedBox.cover по высоте).
     final scale = (_height - 2 * _frame) / screen.height;
-    final isDock = tab == 3;
+    final isDock = tab == _dockTab;
     final pageTab = isDock ? 0 : tab;
-    final pageSlots = kAllIconGroups[pageTab];
+    final screens = look.screens;
+    final pageIcons = screens[pageTab];
+    final s = m.iconSize;
 
     Widget label(String text) => Text(
           text,
@@ -520,23 +636,23 @@ class _EditorPreview extends StatelessWidget {
           style: TextStyle(fontSize: m.labelSize, height: 1.25, letterSpacing: 0, color: const Color(0xFFFFFFFF)),
         );
 
-    /// Картинка иконки с отметками: изменена, повтор, цифра, наведение.
-    Widget face(HomeIcon slot, {required bool active, int? digit, bool hovered = false}) {
-      final icon = look.placed(slot);
-      final s = m.iconSize;
-      final duplicate = active && !isDock && duplicates.contains(icon);
-      Widget ring(Color color) => Positioned(
-            left: -s * 0.07,
-            top: -s * 0.07,
-            right: -s * 0.07,
-            bottom: -s * 0.07,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(m.iconRadius + s * 0.07),
-                border: Border.all(color: color, width: s * 0.06),
-              ),
+    Widget ring(Color color) => Positioned(
+          left: -s * 0.07,
+          top: -s * 0.07,
+          right: -s * 0.07,
+          bottom: -s * 0.07,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(m.iconRadius + s * 0.07),
+              border: Border.all(color: color, width: s * 0.06),
             ),
-          );
+          ),
+        );
+
+    /// Картинка иконки с отметками: изменена, повтор, цифра, наведение.
+    Widget face(int t, int i, {required bool active, int? digit, bool hovered = false}) {
+      final icon = screens[t][i];
+      final duplicate = active && !isDock && duplicates.contains(icon);
 
       return Stack(
         clipBehavior: Clip.none,
@@ -557,7 +673,7 @@ class _EditorPreview extends StatelessWidget {
             Positioned.fill(
               child: Center(
                 child: Container(
-                  key: ValueKey('digit-badge-${slot.id}'),
+                  key: ValueKey('digit-badge-${_slotKey(t, i)}'),
                   width: s * 0.58,
                   height: s * 0.58,
                   alignment: Alignment.center,
@@ -581,7 +697,7 @@ class _EditorPreview extends StatelessWidget {
           ],
           if (duplicate) ring(CupertinoColors.destructiveRed),
           if (hovered) ring(const Color(0xFFFFFFFF)),
-          if (look.isSlotChanged(slot))
+          if (_isChangedAt(look, t, i))
             Positioned(
               right: -s * 0.08,
               top: -s * 0.08,
@@ -599,34 +715,35 @@ class _EditorPreview extends StatelessWidget {
       );
     }
 
-    /// Место с иконкой (и подписью, если [withLabel]).
-    Widget slotView(HomeIcon slot, int cell, {required bool active, required bool withLabel}) {
-      final digit = showDigits && active ? _digitFor(tab, cell) : null;
+    /// Место [i] вкладки [t] с иконкой (и подписью, если [withLabel]).
+    Widget slotView(int t, int i, {required bool active, required bool withLabel}) {
+      final icon = screens[t][i];
+      final digit = showDigits && active ? _digitFor(t, _cellFor(t, i)) : null;
       // Когда цифры показаны, остальные иконки приглушены — блок виден сразу.
-      final dimmed = showDigits && active && tab <= 1 && digit == null;
+      final dimmed = showDigits && active && t <= 1 && digit == null;
 
       Widget body({bool hovered = false}) {
         final content = withLabel
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  face(slot, active: active, digit: digit, hovered: hovered),
+                  face(t, i, active: active, digit: digit, hovered: hovered),
                   SizedBox(height: m.labelGap),
-                  label(look.iconLabel(look.placed(slot))),
+                  label(look.iconLabel(icon)),
                 ],
               )
-            : face(slot, active: active, digit: digit, hovered: hovered);
+            : face(t, i, active: active, digit: digit, hovered: hovered);
         return Opacity(opacity: dimmed ? 0.45 : 1, child: content);
       }
 
       if (!active) return body();
 
-      final feedbackSize = m.iconSize * scale * 1.15;
-      return DragTarget<String>(
-        onWillAcceptWithDetails: (d) => d.data != slot.id,
-        onAcceptWithDetails: (d) => onSwap(d.data, slot.id),
-        builder: (context, candidates, _) => LongPressDraggable<String>(
-          data: slot.id,
+      final feedbackSize = s * scale * 1.15;
+      return DragTarget<int>(
+        onWillAcceptWithDetails: (d) => d.data != i,
+        onAcceptWithDetails: (d) => onSwap(d.data, i),
+        builder: (context, candidates, _) => LongPressDraggable<int>(
+          data: i,
           dragAnchorStrategy: pointerDragAnchorStrategy,
           feedback: FractionalTranslation(
             translation: const Offset(-0.5, -0.5),
@@ -639,20 +756,51 @@ class _EditorPreview extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(m.iconRadius * scale * 1.15),
-                child: Image(image: look.iconImage(look.placed(slot)), fit: BoxFit.cover),
+                child: Image(image: look.iconImage(icon), fit: BoxFit.cover),
               ),
             ),
           ),
           childWhenDragging: Opacity(opacity: 0.25, child: body()),
           child: GestureDetector(
-            key: ValueKey('preview-slot-${slot.id}'),
+            key: ValueKey('preview-slot-${_slotKey(t, i)}'),
             behavior: HitTestBehavior.opaque,
-            onTap: () => onTapSlot(slot),
+            onTap: () => onTap(i),
             child: body(hovered: candidates.isNotEmpty),
           ),
         ),
       );
     }
+
+    /// «+» в первой свободной ячейке третьего экрана.
+    Widget addCell() => GestureDetector(
+          key: const ValueKey('preview-add'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onAdd,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: s,
+                height: s,
+                decoration: BoxDecoration(
+                  color: const Color(0x33FFFFFF),
+                  borderRadius: BorderRadius.circular(m.iconRadius),
+                  border: Border.all(color: const Color(0xB3FFFFFF), width: s * 0.035),
+                ),
+                child: Icon(CupertinoIcons.add, size: s * 0.5, color: const Color(0xFFFFFFFF)),
+              ),
+              SizedBox(height: m.labelGap),
+              label('Добавить'),
+            ],
+          ),
+        );
+
+    Widget atCell(int cell, Widget child) => Positioned(
+          left: m.columnCenter(cell % 4) - m.labelWidth / 2,
+          top: m.rowTop(cell ~/ 4),
+          width: m.labelWidth,
+          child: child,
+        );
 
     final page = Opacity(
       opacity: isDock ? 0.35 : 1,
@@ -683,13 +831,9 @@ class _EditorPreview extends StatelessWidget {
                   ),
                 ),
               ),
-          for (var i = 0; i < pageSlots.length; i++)
-            Positioned(
-              left: m.columnCenter(_cellFor(pageTab, i) % 4) - m.labelWidth / 2,
-              top: m.rowTop(_cellFor(pageTab, i) ~/ 4),
-              width: m.labelWidth,
-              child: slotView(pageSlots[i], _cellFor(pageTab, i), active: !isDock, withLabel: true),
-            ),
+          for (var i = 0; i < pageIcons.length; i++)
+            atCell(_cellFor(pageTab, i), slotView(pageTab, i, active: !isDock, withLabel: true)),
+          if (tab == _page3Tab && onAdd != null) atCell(pageIcons.length, addCell()),
         ],
       ),
     );
@@ -711,11 +855,11 @@ class _EditorPreview extends StatelessWidget {
         ),
         for (var col = 0; col < kDockIcons.length; col++)
           Positioned(
-            left: m.columnCenter(col) - m.iconSize / 2,
-            bottom: m.dockBottom + (m.dockHeight - m.iconSize) / 2,
+            left: m.columnCenter(col) - s / 2,
+            bottom: m.dockBottom + (m.dockHeight - s) / 2,
             child: Opacity(
               opacity: showDigits && !isDock ? 0.45 : 1,
-              child: slotView(kDockIcons[col], col, active: isDock, withLabel: false),
+              child: slotView(_dockTab, col, active: isDock, withLabel: false),
             ),
           ),
       ],
@@ -753,17 +897,21 @@ class _EditorPreview extends StatelessWidget {
 
 /// «Выбрать из стандартных»: все стандартные иконки по экранам; под
 /// каждой — где она стоит сейчас. Возвращает выбранную иконку.
+/// «Нотатки» выбрать нельзя: они всегда уже стоят на третьем экране.
 class _StandardPicker extends StatelessWidget {
-  const _StandardPicker({required this.look, required this.current});
+  const _StandardPicker({required this.look, required this.current, required this.forPage3});
 
   final AppearanceData look;
 
-  /// Иконка, которая стоит на месте сейчас (отмечена).
-  final HomeIcon current;
+  /// Иконка, которая стоит на месте сейчас (отмечена); null — добавление.
+  final HomeIcon? current;
+
+  /// Выбор для третьего экрана.
+  final bool forPage3;
 
   @override
   Widget build(BuildContext context) {
-    final where = _whereIcons(look);
+    final where = look.whereIcons();
     final textStyle = CupertinoTheme.of(context).textTheme.textStyle;
 
     return DefaultTextStyle(
@@ -784,7 +932,10 @@ class _StandardPicker extends StatelessWidget {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    const Text('Стандартные иконки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                    Text(
+                      current == null ? 'Добавить иконку' : 'Стандартные иконки',
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
                     Positioned(
                       left: 4,
                       child: CupertinoButton(
@@ -813,8 +964,11 @@ class _StandardPicker extends StatelessWidget {
                               _PickerItem(
                                 icon: icon,
                                 look: look,
-                                selected: icon.id == current.id,
+                                selected: icon.id == current?.id,
                                 where: where[icon.id],
+                                disabledNote: icon.id == kNotesIconId
+                                    ? (forPage3 ? 'уже на экране' : 'только Экран 3')
+                                    : null,
                               ),
                           ],
                         ),
@@ -832,7 +986,13 @@ class _StandardPicker extends StatelessWidget {
 }
 
 class _PickerItem extends StatelessWidget {
-  const _PickerItem({required this.icon, required this.look, required this.selected, required this.where});
+  const _PickerItem({
+    required this.icon,
+    required this.look,
+    required this.selected,
+    required this.where,
+    this.disabledNote,
+  });
 
   final HomeIcon icon;
   final AppearanceData look;
@@ -841,50 +1001,66 @@ class _PickerItem extends StatelessWidget {
   /// Где стоит сейчас (null — нигде).
   final List<String>? where;
 
+  /// Почему иконку нельзя выбрать (null — можно).
+  final String? disabledNote;
+
   @override
   Widget build(BuildContext context) {
     final itemWidth = (MediaQuery.sizeOf(context).width - 24) / 4;
+    final disabled = disabledNote != null;
+    final String caption;
+    if (disabled) {
+      caption = disabledNote!;
+    } else if (selected) {
+      caption = 'здесь';
+    } else {
+      caption = where == null ? 'не стоит' : _joinPlaces(where!);
+    }
+
     return GestureDetector(
       key: ValueKey('std-icon-${icon.id}'),
       behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).pop(icon),
-      child: SizedBox(
-        width: itemWidth,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(
-                    color: selected ? CupertinoColors.activeBlue : const Color(0x00000000),
-                    width: 2.5,
+      onTap: disabled ? null : () => Navigator.of(context).pop(icon),
+      child: Opacity(
+        opacity: disabled ? 0.4 : 1,
+        child: SizedBox(
+          width: itemWidth,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: selected ? CupertinoColors.activeBlue : const Color(0x00000000),
+                      width: 2.5,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(11),
+                    child: Image(image: look.iconImage(icon), width: 50, height: 50, fit: BoxFit.cover),
                   ),
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(11),
-                  child: Image(image: look.iconImage(icon), width: 50, height: 50, fit: BoxFit.cover),
+                const SizedBox(height: 4),
+                Text(
+                  look.iconLabel(icon),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                look.iconLabel(icon),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12),
-              ),
-              Text(
-                selected ? 'здесь' : (where == null ? 'не стоит' : _joinPlaces(where!)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: selected ? CupertinoColors.activeBlue : CupertinoColors.secondaryLabel,
+                Text(
+                  caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: selected ? CupertinoColors.activeBlue : CupertinoColors.secondaryLabel,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -54,8 +54,8 @@ Future<void> _scrollTop(WidgetTester tester) async {
 }
 
 /// Нажать на плитку места в списке (сначала прокрутить к ней).
-Future<void> _tapTile(WidgetTester tester, HomeIcon slot) async {
-  final tile = find.byKey(ValueKey('icon-tile-${slot.id}'));
+Future<void> _tapTile(WidgetTester tester, HomeIcon slot, {String? key}) async {
+  final tile = find.byKey(ValueKey(key ?? 'icon-tile-${slot.id}'));
   await _scrollTo(tester, tile);
   await tester.tap(tile);
   await tester.pumpAndSettle();
@@ -148,7 +148,7 @@ void main() {
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
 
       // Подсказка для фокусника: у ячеек с цифрами видно цифру.
-      expect(find.textContaining('цифра 1'), findsOneWidget);
+      expect(find.text('цифра 1 · стандартная'), findsOneWidget);
 
       await _tapTile(tester, reminders);
       await tester.tap(find.text('Выбрать картинку'));
@@ -293,6 +293,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.descendant(of: badge(kPage2Icons[9]), matching: find.text('0')), findsOneWidget);
       expect(badges(), findsNWidgets(10));
+    });
+
+    testWidgets('3-й экран: добавить, переставить «Нотатки», убрать', (tester) async {
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      final safari = kDockIcons[1];
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('открывают заметки'), findsOneWidget);
+
+      // «+» на превью → окно «Добавить иконку»; «Нотатки» там не выбрать.
+      await tester.tap(find.byKey(const ValueKey('preview-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('Добавить иконку'), findsWidgets);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('std-icon-$kNotesIconId')), 150,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.text('уже на экране'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('std-icon-$kNotesIconId')));
+      await tester.pumpAndSettle();
+      expect(find.text('уже на экране'), findsOneWidget, reason: 'окно не закрылось');
+      await tester.scrollUntilVisible(find.byKey(ValueKey('std-icon-${safari.id}')), 150,
+          scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.byKey(ValueKey('std-icon-${safari.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('icon-tile-p3-1')), findsOneWidget);
+
+      // Перетащить «Нотатки» на место Safari.
+      final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('preview-slot-p3-0'))));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('preview-slot-p3-1'))));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      await save(tester);
+      expect(AppearanceStore.instance.value.page3, [safari.id, kNotesIconId]);
+
+      // У «Нотаток» нет «Выбрать из стандартных» и «Убрать с экрана».
+      await _tapTile(tester, kPage3Icons.first, key: 'icon-tile-p3-1');
+      expect(find.text('Выбрать из стандартных'), findsNothing);
+      expect(find.text('Убрать с экрана'), findsNothing);
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+
+      // Safari убираем — «Нотатки» снова первые, как стандартно.
+      await _tapTile(tester, safari, key: 'icon-tile-p3-0');
+      await tester.tap(find.text('Убрать с экрана'));
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect(AppearanceStore.instance.value.page3, isNull);
+    });
+
+    testWidgets('«Нотатки» нельзя поставить на 1-й экран', (tester) async {
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      await _tapTile(tester, reminders);
+      await tester.tap(find.text('Выбрать из стандартных'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('std-icon-$kNotesIconId')), 150,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.text('только Экран 3'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('std-icon-$kNotesIconId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byKey(ValueKey('icon-tile-${reminders.id}')), matching: find.text(reminders.label)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('вкладка «Док» показывает иконки дока', (tester) async {

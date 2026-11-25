@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 
 import 'appearance.dart';
-import 'home_defaults.dart';
 import 'icons_editor_screen.dart';
 import 'image_pick.dart';
 import 'settings_ui.dart';
@@ -173,11 +172,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                   ValueListenableBuilder<AppearanceData>(
                     valueListenable: _store,
                     builder: (context, look, _) {
-                      final changed = [
-                        for (final group in kAllIconGroups)
-                          for (final slot in group)
-                            if (look.isSlotChanged(slot)) slot,
-                      ].length;
+                      final changed = look.changedCount;
                       return CupertinoListTile.notched(
                         leading: const Icon(CupertinoIcons.square_grid_2x2, color: CupertinoColors.activeBlue),
                         title: const Text('Иконки на экранах'),

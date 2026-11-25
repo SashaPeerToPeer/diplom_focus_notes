@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:untitled1/appearance.dart';
 import 'package:untitled1/home_defaults.dart';
 import 'package:untitled1/home_screen.dart';
+import 'package:untitled1/icon_scale_route.dart';
+import 'package:untitled1/notes_screen.dart';
 
 import 'test_images.dart';
 
@@ -129,6 +131,83 @@ void main() {
       await tester.timedDrag(faceTimeIcon, const Offset(-300, 0), const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(first, 14, reason: 'цифра 2 — по месту, а не по иконке');
+    });
+  });
+
+  group('третий экран', () {
+    final safari = kDockIcons[1];
+    final camera = kDockIcons[3];
+
+    test('список приводится в порядок: «Нотатки» всегда ровно одни', () {
+      expect(AppearanceData.normalizePage3([kNotesIconId]), isNull, reason: 'как стандартный');
+      expect(AppearanceData.normalizePage3([safari.id]), [kNotesIconId, safari.id]);
+      expect(
+        AppearanceData.normalizePage3([safari.id, kNotesIconId, 'нет такой', kNotesIconId]),
+        [safari.id, kNotesIconId],
+      );
+      expect(AppearanceData.normalizePage3(List.filled(30, safari.id))!.length, kMaxIconsPerPage);
+    });
+
+    test('сохраняется; «Нотатки» нельзя поставить на экраны 1, 2 и в док', () async {
+      await AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [safari.id, kNotesIconId]));
+      expect(AppearanceStore.instance.value.page3Icons, [safari, kPage3Icons.first]);
+
+      SharedPreferences.setMockInitialValues({
+        'appearance_page3': '["${safari.id}"]',
+        'appearance_slots': '{"${kPage1Icons[0].id}":"$kNotesIconId"}',
+      });
+      await AppearanceStore.instance.load();
+      final look = AppearanceStore.instance.value;
+      expect([for (final i in look.page3Icons) i.id], [kNotesIconId, safari.id]);
+      expect(look.slots, isEmpty);
+    });
+
+    test('повторы учитывают третий экран', () {
+      final look = AppearanceData.empty.copyWith(page3: [kNotesIconId, kPage1Icons[0].id, camera.id]);
+      expect(look.duplicates(), {
+        kPage1Icons[0]: ['Экран 1', 'Экран 3'],
+      });
+    });
+
+    testWidgets('заметки открывают только «Нотатки», с любой ячейки, и анимация идёт от них', (tester) async {
+      tester.view.physicalSize = const Size(414, 896);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => AppearanceStore.instance.save(
+            AppearanceData.empty.copyWith(page3: [safari.id, camera.id, kPage1Icons[1].id, kNotesIconId]),
+          ));
+      first = 13;
+      second = 18;
+      await tester.pumpWidget(const CupertinoApp(home: MyPageView()));
+      await tester.pump();
+      tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(2);
+      await tester.pumpAndSettle();
+
+      // Иконки страниц (у иконок дока размер не задан — они не подходят).
+      Finder iconOf(HomeIcon icon) => find.byWidgetPredicate(
+            (w) =>
+                w is Image &&
+                w.width != null &&
+                w.image is AssetImage &&
+                (w.image as AssetImage).assetName == icon.asset,
+          );
+      final notesIcon = iconOf(kPage3Icons.first);
+      // «Нотатки» — в четвёртой ячейке (верхний ряд, справа).
+      expect(tester.getCenter(notesIcon).dx, greaterThan(tester.getCenter(iconOf(safari)).dx + 200));
+
+      await tester.tap(iconOf(safari));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotesScreen), findsNothing, reason: 'другие иконки заметки не открывают');
+
+      final center = tester.getCenter(notesIcon);
+      await tester.tap(notesIcon);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final notes = find.byType(NotesScreen);
+      expect(notes, findsOneWidget);
+      final route = ModalRoute.of(tester.element(notes))! as IconScaleRoute;
+      expect(route.startPosition, center, reason: 'экран вырастает из «Нотаток»');
+      await tester.pumpAndSettle();
     });
   });
 }
