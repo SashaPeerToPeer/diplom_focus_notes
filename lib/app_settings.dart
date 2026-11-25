@@ -1,37 +1,64 @@
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'default_templates.dart';
 import 'fake_notes_defaults.dart';
 import 'trick_logic.dart';
 
-class SettingsTemplate {
+/// Элемент списка в настройках: шаблон или комбо из шаблонов.
+/// [selected] — включён для показа.
+sealed class TemplateEntry {
+  TemplateEntry({this.selected = false});
+
+  bool selected;
+
+  Map<String, dynamic> toJson();
+
+  /// Копия (для кнопки «Копировать»); не выбрана.
+  TemplateEntry copy();
+
+  static TemplateEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final map = raw.cast<String, dynamic>();
+    if (map['type'] == 'combo') return TemplateCombo.fromJson(map);
+    return SettingsTemplate.fromJson(map);
+  }
+}
+
+class SettingsTemplate extends TemplateEntry {
   String item;
   String title;
   List<String> list;
-  bool selected;
 
-  SettingsTemplate(this.item, this.title, this.list, {this.selected = false});
+  SettingsTemplate(this.item, this.title, this.list, {super.selected});
 
-  /// Стабильный ключ, чтобы сохранять выбор selected отдельно
+  /// Стабильный ключ — так раньше хранился выбор (для переноса данных).
   String get key => '$item|$title';
 
   /// JSON, чтобы запятые в предмете, названии и пунктах списка
   /// не ломали сохранение.
   String encode() => jsonEncode({'item': item, 'title': title, 'list': list});
 
+  @override
+  Map<String, dynamic> toJson() =>
+      {'type': 'template', 'item': item, 'title': title, 'list': list, 'selected': selected};
+
+  static SettingsTemplate fromJson(Map<String, dynamic> map) => SettingsTemplate(
+        map['item'] as String? ?? '',
+        map['title'] as String? ?? '',
+        (map['list'] as List<dynamic>? ?? const []).map((e) => '$e').toList(),
+        selected: map['selected'] == true,
+      );
+
+  @override
+  SettingsTemplate copy({String? title}) => SettingsTemplate(item, title ?? this.title, List.of(list));
+
   /// Читает и JSON, и старый формат «item,title,пункт,пункт,...».
   static SettingsTemplate decode(String data) {
     if (data.startsWith('{')) {
       try {
-        final map = jsonDecode(data) as Map<String, dynamic>;
-        return SettingsTemplate(
-          map['item'] as String? ?? '',
-          map['title'] as String? ?? '',
-          (map['list'] as List<dynamic>? ?? const []).map((e) => '$e').toList(),
-        );
+        return fromJson(jsonDecode(data) as Map<String, dynamic>)..selected = false;
       } on FormatException {
         // не JSON — читаем как старый формат ниже
       }
@@ -45,10 +72,70 @@ class SettingsTemplate {
   }
 }
 
+/// Комбо — несколько шаблонов вместе. В показе, если комбо включено, его
+/// шаблоны становятся заметками по порядку — как будто их включили по
+/// одному. Название и описание видны только в настройках.
+class TemplateCombo extends TemplateEntry {
+  TemplateCombo({required this.title, this.description = '', required this.templates, super.selected});
+
+  String title;
+  String description;
+
+  /// Шаблоны внутри комбо, в порядке заметок. Не меньше двух.
+  List<SettingsTemplate> templates;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'combo',
+        'title': title,
+        'description': description,
+        'selected': selected,
+        'templates': [for (final t in templates) (t.toJson()..remove('selected'))],
+      };
+
+  static TemplateCombo fromJson(Map<String, dynamic> map) => TemplateCombo(
+        title: map['title'] as String? ?? '',
+        description: map['description'] as String? ?? '',
+        selected: map['selected'] == true,
+        templates: [
+          for (final raw in (map['templates'] as List<dynamic>? ?? const []))
+            if (raw is Map) SettingsTemplate.fromJson(raw.cast<String, dynamic>())..selected = false,
+        ],
+      );
+
+  @override
+  TemplateCombo copy({String? title}) => TemplateCombo(
+        title: title ?? this.title,
+        description: description,
+        templates: [for (final t in templates) t.copy()],
+      );
+}
+
+/// Заметка из шаблона в показе: сам шаблон и комбо, из которого он
+/// (null — включён отдельно).
+typedef SelectedNote = ({SettingsTemplate template, TemplateCombo? combo});
+
 class AppSettings {
   // ───────── Templates ─────────
-  List<SettingsTemplate> templates = [];
-  List<SettingsTemplate> selectedTemplates = [];
+  /// Шаблоны и комбо в порядке, заданном в настройках.
+  List<TemplateEntry> entries = [];
+
+  /// Отдельные шаблоны (не в комбо).
+  List<SettingsTemplate> get templates => entries.whereType<SettingsTemplate>().toList();
+
+  /// Заметки из шаблонов для показа, по порядку списка: включённый шаблон
+  /// — одна заметка, включённое комбо — все его шаблоны подряд.
+  List<SelectedNote> get selectedNotes => [
+        for (final e in entries)
+          if (e.selected)
+            ...switch (e) {
+              SettingsTemplate t => [(template: t, combo: null)],
+              TemplateCombo c => [for (final t in c.templates) (template: t, combo: c)],
+            },
+      ];
+
+  /// Шаблоны для показа по порядку (первые два — закреплённые заметки).
+  List<SettingsTemplate> get selectedTemplates => [for (final n in selectedNotes) n.template];
 
   // ───────── Fake Notes ─────────
   List<FakeNoteSettings> fakeNotes = [];
@@ -70,8 +157,11 @@ class AppSettings {
   Future<void> ensureLoaded() => _initialLoad;
 
   // ───────── SharedPreferences keys ─────────
+  // Старый формат (до комбо): только читается для переноса.
   static const String _kTemplatesKey = 'templates';
   static const String _kSelectedTemplateKeys = 'templates_selected_keys';
+  // Шаблоны и комбо одним списком (JSON).
+  static const String _kEntriesKey = 'template_entries_v1';
 
   // v3: новый набор базовых фейковых заметок (24.11.2026). Старые данные
   // под ключами v2 не удаляются, а просто больше не читаются — иначе
@@ -93,31 +183,30 @@ class AppSettings {
     _deletedBaseFakeIds = (prefs.getStringList(_kDeletedBaseFakeIdsKey) ?? <String>[]).toSet();
 
     // ───────── Templates load ─────────
-    final storedSelectedKeys = prefs.getStringList(_kSelectedTemplateKeys) ?? <String>[];
-    final List<String>? templatesData = prefs.getStringList(_kTemplatesKey);
+    final entriesJson = prefs.getString(_kEntriesKey);
+    final List<String>? oldTemplates = prefs.getStringList(_kTemplatesKey);
 
-    if (templatesData != null) {
-      templates = templatesData.map((data) {
-        final t = SettingsTemplate.decode(data);
-        if (storedSelectedKeys.contains(t.key)) {
-          t.selected = true;
-        }
-        return t;
-      }).toList();
+    if (entriesJson != null) {
+      entries = _decodeEntries(entriesJson);
+    } else if (oldTemplates != null) {
+      // Перенос из старого формата: шаблоны + выбор по ключам.
+      final selectedKeys = prefs.getStringList(_kSelectedTemplateKeys) ?? <String>[];
+      entries = [
+        for (final data in oldTemplates)
+          SettingsTemplate.decode(data)..selected = selectedKeys.contains(SettingsTemplate.decode(data).key),
+      ];
+      await saveTemplates();
     } else {
       // Первый запуск: создаём шаблоны по умолчанию, сразу выбранные,
       // и сохраняем — чтобы после переустановки не заводить их заново.
       // Если пользователь потом удалит все шаблоны, сохранится пустой
       // список, и шаблоны по умолчанию сами не вернутся.
-      templates = [
+      entries = [
         for (final d in kDefaultTemplates)
           SettingsTemplate(d.item, d.title, List<String>.of(d.list), selected: true),
       ];
-      await prefs.setStringList(_kTemplatesKey, templates.map((t) => t.encode()).toList());
-      await prefs.setStringList(_kSelectedTemplateKeys, templates.map((t) => t.key).toList());
+      await saveTemplates();
     }
-
-    selectedTemplates = templates.where((t) => t.selected).toList();
 
     // ───────── Fake notes load ─────────
     final stored = prefs.getStringList(_kFakeNotesKey);
@@ -148,39 +237,30 @@ class AppSettings {
   }
 
   // ─────────────────────────────────────────────
-  // Templates save (включая selected)
+  // Templates save
   // ─────────────────────────────────────────────
-  Future<void> saveSettings(BuildContext context, String fromWhat) async {
+  /// Сохраняет шаблоны и комбо (порядок, выбор, содержимое).
+  Future<void> saveTemplates() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kEntriesKey, jsonEncode([for (final e in entries) e.toJson()]));
+  }
 
-    await prefs.setStringList(_kTemplatesKey, templates.map((t) => t.encode()).toList());
-
-    // отдельно сохраняем выбранные ключи
-    final selectedKeys = templates.where((t) => t.selected).map((t) => t.key).toList();
-    await prefs.setStringList(_kSelectedTemplateKeys, selectedKeys);
-
-    selectedTemplates = templates.where((t) => t.selected).toList();
-
-    if (fromWhat != "main") return;
-
-    final warnings = templateWarnings(selectedTemplates);
-    if (warnings.isEmpty || !context.mounted) return;
-
-    showCupertinoDialog(
-      context: context,
-      builder: (context) {
-        return CupertinoAlertDialog(
-          title: const Text('Предупреждение'),
-          content: Text(warnings.join('\n\n')),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        );
-      },
-    );
+  static List<TemplateEntry> _decodeEntries(String json) {
+    try {
+      final raw = jsonDecode(json);
+      if (raw is! List) return [];
+      return [
+        for (final item in raw)
+          if (TemplateEntry.fromJson(item) case final e?)
+            // Комбо без шаблонов не бывает; из одного — просто шаблон.
+            if (e is TemplateCombo && e.templates.length < 2)
+              ...e.templates
+            else
+              e,
+      ];
+    } on FormatException {
+      return [];
+    }
   }
 
   /// Проблемы выбранных шаблонов, которые могут сорвать показ.

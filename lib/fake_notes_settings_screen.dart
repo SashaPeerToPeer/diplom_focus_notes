@@ -205,8 +205,12 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
 
     final id = widget.appSettings.generateFakeNoteId();
 
-    final bool showPinnedTemplateHint = widget.appSettings.selectedTemplates.isNotEmpty;
-    final bool showAfter2TemplateHint = widget.appSettings.selectedTemplates.length > 2;
+    // Заметки из шаблонов: первые две — в закреплённых, остальные — в самом
+    // свежем месяце. Из отдельного шаблона — зелёные, из комбо — синие.
+    final selectedNotes = widget.appSettings.selectedNotes;
+    final pinnedHints = [for (final n in selectedNotes.take(2)) _TemplateHintTile(note: n)];
+    final afterHints = [for (final n in selectedNotes.skip(2)) _TemplateHintTile(note: n)];
+    final bool showAfter2TemplateHint = afterHints.isNotEmpty;
 
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
@@ -278,13 +282,11 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
                 ),
                 if (pinned.isNotEmpty) ...[
                   _noteTile(pinned.first, isFuture: pinned.first.year > currentYear),
-                  if (showPinnedTemplateHint)
-                    const _TemplateHintTile(text: 'Ваши 2 выбранных шаблона будут здесь (после первой закреплённой)'),
+                  ...pinnedHints,
                   if (pinned.length > 1)
                     for (int i = 1; i < pinned.length; i++) _noteTile(pinned[i], isFuture: pinned[i].year > currentYear),
                 ] else ...[
-                  if (showPinnedTemplateHint)
-                    const _TemplateHintTile(text: 'Ваши 2 выбранных шаблона будут здесь (в закреплённых)'),
+                  ...pinnedHints,
                 ],
                 const SizedBox(height: 12),
 
@@ -310,10 +312,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
 
                             if (monthList.isNotEmpty) _noteTile(monthList.first, isFuture: false),
 
-                            if (mi == 0 && showAfter2TemplateHint)
-                              const _TemplateHintTile(
-                                text: 'Остальные выбранные шаблоны будут здесь (после 2-х, в самом свежем месяце)',
-                              ),
+                            if (mi == 0) ...afterHints,
 
                             if (monthList.length > 1)
                               for (int i = 1; i < monthList.length; i++) _noteTile(monthList[i], isFuture: false),
@@ -332,9 +331,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
                       child: Text('$maxYearWithNotes', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                     ),
                     _noteTile(otherYears[maxYearWithNotes!]!.first, isFuture: false),
-                    const _TemplateHintTile(
-                      text: 'Остальные выбранные шаблоны будут здесь (после 2-х, в самом свежем доступном году)',
-                    ),
+                    ...afterHints,
                     for (int i = 1; i < otherYears[maxYearWithNotes!]!.length; i++)
                       _noteTile(otherYears[maxYearWithNotes!]![i], isFuture: false),
                     const SizedBox(height: 8),
@@ -343,9 +340,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
                       padding: EdgeInsets.only(left: 4, bottom: 8, top: 10),
                       child: Text('Январь', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                     ),
-                    const _TemplateHintTile(
-                      text: 'Остальные выбранные шаблоны будут здесь (после 2-х, если нет других заметок)',
-                    ),
+                    ...afterHints,
                     const SizedBox(height: 8),
                   ],
                 ],
@@ -410,35 +405,47 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
 
 }
 
+/// Место заметки из шаблона среди фейковых заметок: зелёная — из
+/// отдельного шаблона, синяя — из комбо.
 class _TemplateHintTile extends StatelessWidget {
-  final String text;
-  const _TemplateHintTile({required this.text});
+  const _TemplateHintTile({required this.note});
+
+  final SelectedNote note;
 
   @override
   Widget build(BuildContext context) {
+    final combo = note.combo;
+    final color = combo == null ? CupertinoColors.systemGreen : CupertinoColors.systemBlue;
+    final source = combo == null ? 'Шаблон' : 'Комбо «${combo.title}»';
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: CupertinoColors.systemGreen.withOpacity(0.18),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: CupertinoColors.systemGreen.withOpacity(0.55),
-          width: 1,
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.5), width: 1),
       ),
       child: Row(
         children: [
-          const Icon(CupertinoIcons.info_circle_fill, color: CupertinoColors.systemGreen, size: 18),
+          Icon(combo == null ? CupertinoIcons.doc_text_fill : CupertinoIcons.square_stack_3d_up_fill,
+              color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: CupertinoColors.systemGreen,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  note.template.title,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: color),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$source · предмет: ${note.template.item}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: color.withValues(alpha: 0.85)),
+                ),
+              ],
             ),
           ),
         ],

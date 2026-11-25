@@ -39,12 +39,12 @@ class SectionFooter extends StatelessWidget {
 
 /// Диалог «Сохранить изменения?» при уходе с экрана.
 /// Возвращает `true` — сохранить, `false` — не сохранять, `null` — остаться.
-Future<bool?> askSaveChanges(BuildContext context) {
+Future<bool?> askSaveChanges(BuildContext context, {String text = 'Вы изменили оформление, но не сохранили его.'}) {
   return showCupertinoDialog<bool>(
     context: context,
     builder: (ctx) => CupertinoAlertDialog(
       title: const Text('Сохранить изменения?'),
-      content: const Text('Вы изменили оформление, но не сохранили его.'),
+      content: Text(text),
       actions: [
         CupertinoDialogAction(
           isDefaultAction: true,
