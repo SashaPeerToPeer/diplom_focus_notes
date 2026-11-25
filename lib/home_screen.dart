@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'app_settings.dart';
 import 'appearance.dart';
 import 'home_defaults.dart';
+import 'home_folder.dart';
 import 'icon_scale_route.dart';
 import 'notes_screen.dart';
 import 'trick_logic.dart';
@@ -343,16 +344,24 @@ abstract class BasePage extends StatelessWidget {
 
   Widget _buildItem(BuildContext context, int cell, HomeMetrics m) {
     final iconKey = GlobalKey();
-    final icon = ClipRRect(
-      key: iconKey,
-      borderRadius: BorderRadius.circular(m.iconRadius),
-      child: Image(
-        image: look.iconImage(iconAt(cell)),
-        width: m.iconSize,
-        height: m.iconSize,
-        fit: BoxFit.cover,
-      ),
-    );
+    final item = iconAt(cell);
+    // Папка открывается нажатием; свайп с неё, как с иконки, даёт цифру ячейки.
+    final Widget icon = look.isFolder(item)
+        ? GestureDetector(
+            key: iconKey,
+            onTap: () => openFolder(context, iconKey: iconKey, folder: item),
+            child: FolderIcon(look: look, folder: item, size: m.iconSize, radius: m.iconRadius),
+          )
+        : ClipRRect(
+            key: iconKey,
+            borderRadius: BorderRadius.circular(m.iconRadius),
+            child: Image(
+              image: look.iconImage(item),
+              width: m.iconSize,
+              height: m.iconSize,
+              fit: BoxFit.cover,
+            ),
+          );
 
     return Positioned(
       left: m.columnCenter(cell % 4) - m.labelWidth / 2,

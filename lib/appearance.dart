@@ -28,6 +28,10 @@ import 'home_defaults.dart';
 /// заметки. Их картинку менять нельзя (по ней их узнают), подпись можно —
 /// она хранится у самих «Нотаток», копия не делается.
 ///
+/// Папки ([folders]) стоят на экранах 1–3 как иконки (их id в [slots] и
+/// [page3]); внутри — до 9 иконок. Бейдж папки — сумма бейджей внутри.
+/// Иконка в папке считается стоящей на том же экране (для повторов).
+///
 /// Чего здесь нет, берётся по умолчанию. Картинки хранятся байтами (уже
 /// уменьшенными и сжатыми при выборе), поэтому переживают перезапуск и
 /// не зависят от файлов на телефоне.
@@ -42,6 +46,7 @@ class AppearanceData {
     this.slots = const {},
     this.page3,
     this.badges,
+    this.folders,
   });
 
   final Uint8List? wallpaper;
@@ -69,6 +74,10 @@ class AppearanceData {
   /// ([kDefaultBadges]).
   final Map<String, int>? badges;
 
+  /// Папки: id → название и иконки. null — как в home_defaults.dart
+  /// ([kDefaultFolders]).
+  final Map<String, HomeFolder>? folders;
+
   static const AppearanceData empty = AppearanceData();
 
   static const Object _keep = Object();
@@ -87,8 +96,10 @@ class AppearanceData {
     Map<String, String>? slots,
     Object? page3 = _keep,
     Object? badges = _keep,
+    Object? folders = _keep,
   }) {
     final users = userIcons ?? this.userIcons;
+    final newFolders = identical(folders, _keep) ? this.folders : normalizeFolders(folders as Map<String, HomeFolder>?);
     return AppearanceData(
       wallpaper: identical(wallpaper, _keep) ? this.wallpaper : wallpaper as Uint8List?,
       photoWidget: identical(photoWidget, _keep) ? this.photoWidget : photoWidget as Uint8List?,
@@ -96,19 +107,26 @@ class AppearanceData {
       iconImages: iconImages ?? this.iconImages,
       iconLabels: iconLabels ?? this.iconLabels,
       slots: slots ?? this.slots,
-      page3: identical(page3, _keep) ? this.page3 : normalizePage3(page3 as List<String>?, users),
+      page3: identical(page3, _keep)
+          ? this.page3
+          : normalizePage3(page3 as List<String>?, users, newFolders ?? kDefaultFolders),
       badges: identical(badges, _keep) ? this.badges : normalizeBadges(badges as Map<String, int>?),
+      folders: newFolders,
     );
   }
 
-  static final List<String> _defaultPage3 = [for (final i in kPage3Icons) i.id];
+  static const List<String> _defaultPage3 = kDefaultPage3;
 
   /// Подпись моей иконки, загруженной с нуля, если своей нет.
   static const String newIconLabel = 'Иконка';
 
-  /// Иконка по id: стандартная или «моя» (null — такой нет).
-  static HomeIcon? iconById(String? id, Map<String, String> userIcons) {
+  /// Иконка по id: стандартная, «моя» или папка (null — такой нет).
+  /// У папки картинки нет (asset пустой), подпись — её название.
+  static HomeIcon? iconById(String? id, Map<String, String> userIcons,
+      [Map<String, HomeFolder> folders = const {}]) {
     if (id == null) return null;
+    final folder = folders[id];
+    if (folder != null) return (id: id, asset: '', label: folder.name);
     final standard = kIconById[id];
     if (standard != null) return standard;
     final baseId = userIcons[id];
@@ -118,17 +136,63 @@ class AppearanceData {
     return (id: id, asset: base?.asset ?? kPage1Icons.first.asset, label: base?.label ?? newIconLabel);
   }
 
-  HomeIcon? iconFor(String? id) => iconById(id, userIcons);
+  HomeIcon? iconFor(String? id) => iconById(id, userIcons, effectiveFolders);
+
+  /// Папки с учётом стандартных.
+  Map<String, HomeFolder> get effectiveFolders => folders ?? kDefaultFolders;
+
+  /// Это папка.
+  bool isFolder(HomeIcon icon) => effectiveFolders.containsKey(icon.id);
+
+  /// Иконки в папке [folder] по порядку.
+  List<HomeIcon> folderIcons(HomeIcon folder) => [
+        for (final id in effectiveFolders[folder.id]?.icons ?? const <String>[])
+          if (iconById(id, userIcons) case final icon?) icon,
+      ];
+
+  /// Папки в порядке: только известные иконки внутри (без «Нотаток» и
+  /// папок), не больше 9; совпадает со стандартными — null.
+  static Map<String, HomeFolder>? normalizeFolders(Map<String, HomeFolder>? map) {
+    if (map == null) return null;
+    final clean = <String, HomeFolder>{
+      for (final e in map.entries)
+        e.key: (
+          name: e.value.name,
+          icons: [
+            for (final id in e.value.icons)
+              if (id != kNotesIconId && !id.startsWith(kFolderPrefix)) id,
+          ].take(kMaxIconsPerFolder).toList(),
+        ),
+    };
+    final same = clean.length == kDefaultFolders.length &&
+        clean.entries.every((e) {
+          final d = kDefaultFolders[e.key];
+          return d != null && d.name == e.value.name && listEquals(d.icons, e.value.icons);
+        });
+    return same ? null : clean;
+  }
+
+  /// Без папок, которые нигде не стоят (их иконки становятся свободными).
+  AppearanceData withoutUnplacedFolders() {
+    final placedIds = {for (final screen in screens) for (final icon in screen) icon.id};
+    final kept = {
+      for (final e in effectiveFolders.entries)
+        if (placedIds.contains(e.key)) e.key: e.value,
+    };
+    if (kept.length == effectiveFolders.length) return this;
+    return copyWith(folders: kept);
+  }
 
   /// Приводит список третьего экрана в порядок: только известные иконки,
   /// без повторов «Нотаток» и не больше 24; если «Нотаток» нет — они
   /// встают в первую ячейку. Совпадает со стандартным — null.
-  static List<String>? normalizePage3(List<String>? ids, [Map<String, String> userIcons = const {}]) {
+  static List<String>? normalizePage3(List<String>? ids,
+      [Map<String, String> userIcons = const {}, Map<String, HomeFolder> folders = kDefaultFolders]) {
     if (ids == null) return null;
     final out = <String>[];
     for (final id in ids) {
-      if (iconById(id, userIcons) == null) continue;
-      if (id == kNotesIconId && out.contains(id)) continue;
+      if (iconById(id, userIcons, folders) == null) continue;
+      if ((id == kNotesIconId || folders.containsKey(id)) && out.contains(id)) continue;
       out.add(id);
     }
     if (!out.contains(kNotesIconId)) out.insert(0, kNotesIconId);
@@ -138,7 +202,7 @@ class AppearanceData {
 
   /// Иконки третьего экрана по порядку ячеек.
   List<HomeIcon> get page3Icons =>
-      page3 == null ? kPage3Icons : [for (final id in page3!) if (iconFor(id) case final icon?) icon];
+      [for (final id in page3 ?? _defaultPage3) if (iconFor(id) case final icon?) icon];
 
   /// Третий экран отличается от стандартного (состав или порядок).
   bool get isPage3Changed => page3 != null;
@@ -146,7 +210,10 @@ class AppearanceData {
   /// В ячейке [i] третьего экрана не та иконка, что стандартно (или у
   /// «Нотаток» своя подпись).
   bool isPage3ChangedAt(int i) =>
-      i >= kPage3Icons.length || kPage3Icons[i].id != page3Icons[i].id || isIconLabelChanged(page3Icons[i]);
+      i >= _defaultPage3.length ||
+      _defaultPage3[i] != page3Icons[i].id ||
+      isIconLabelChanged(page3Icons[i]) ||
+      (isFolder(page3Icons[i]) && folders != null);
 
   /// Сколько мест на всех экранах отличается от стандартных.
   int get changedCount {
@@ -179,10 +246,21 @@ class AppearanceData {
         placedAll(kDockIcons),
       ];
 
-  /// Где стоит каждая иконка: id → названия экранов (с доком).
+  /// Иконки экранов, где вместо папки — иконки из неё (для повторов и
+  /// «где стоит»).
+  List<List<HomeIcon>> get screensWithFolderContents => [
+        for (final screen in screens)
+          [
+            for (final icon in screen)
+              if (isFolder(icon)) ...folderIcons(icon) else icon,
+          ],
+      ];
+
+  /// Где стоит каждая иконка: id → названия экранов (с доком). Иконка в
+  /// папке — там, где папка.
   Map<String, List<String>> whereIcons() {
     final where = <String, List<String>>{};
-    final all = screens;
+    final all = screensWithFolderContents;
     for (var g = 0; g < all.length; g++) {
       for (final icon in all[g]) {
         where.putIfAbsent(icon.id, () => []).add(kIconGroupNames[g]);
@@ -221,7 +299,7 @@ class AppearanceData {
   Map<HomeIcon, List<String>> duplicates() {
     final where = <String, List<String>>{};
     final first = <String, HomeIcon>{};
-    final all = screens;
+    final all = screensWithFolderContents;
     for (var g = 0; g < 3; g++) {
       for (final icon in all[g]) {
         final key = imageKey(icon);
@@ -247,7 +325,15 @@ class AppearanceData {
   Map<String, int> get effectiveBadges => badges ?? kDefaultBadges;
 
   /// Число на бейдже иконки (null — бейджа нет). У «Нотаток» бейджа нет.
-  int? badgeFor(HomeIcon icon) => icon.id == kNotesIconId ? null : effectiveBadges[icon.id];
+  /// У папки — сумма бейджей иконок внутри, как в iOS.
+  int? badgeFor(HomeIcon icon) {
+    if (icon.id == kNotesIconId) return null;
+    if (isFolder(icon)) {
+      final sum = folderIcons(icon).fold<int>(0, (s, i) => s + (effectiveBadges[i.id] ?? 0));
+      return sum > 0 ? sum : null;
+    }
+    return effectiveBadges[icon.id];
+  }
 
   /// Без нулей и «Нотаток»; совпадает со стандартными — null.
   static Map<String, int>? normalizeBadges(Map<String, int>? map) {
@@ -281,7 +367,7 @@ class AppearanceData {
     final images = Map.of(iconImages);
     final labels = Map.of(iconLabels);
     final newSlots = Map.of(slots);
-    var newPage3 = [for (final id in page3 ?? [for (final i in kPage3Icons) i.id]) id];
+    var newPage3 = [for (final id in page3 ?? _defaultPage3) id];
     var changed = false;
 
     void replace(String from, String? to) {
@@ -345,6 +431,7 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
   static const String _kSlots = 'appearance_slots';
   static const String _kPage3 = 'appearance_page3';
   static const String _kBadges = 'appearance_badges';
+  static const String _kFolders = 'appearance_folders';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -354,18 +441,25 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
       prefs.getString(_kUserIcons),
       (s) => s.isEmpty || (kIconById.containsKey(s) && s != kNotesIconId) ? s : null,
     );
+    final folders = _decodeFolders(prefs.getString(_kFolders));
+    final allFolders = folders ?? kDefaultFolders;
     value = AppearanceData(
+      folders: folders,
       wallpaper: _decodeBytes(prefs.getString(_kWallpaper)),
       photoWidget: _decodeBytes(prefs.getString(_kPhotoWidget)),
       userIcons: users,
       iconImages: _decodeMap(prefs.getString(_kIconImages), _decodeBytes),
       iconLabels: _decodeMap(prefs.getString(_kIconLabels), (s) => s),
-      // Неизвестные id пропускаем; «Нотатки» стоят только на третьем экране.
-      slots: _decodeMap(
-        prefs.getString(_kSlots),
-        (s) => AppearanceData.iconById(s, users) != null && s != kNotesIconId ? s : null,
-      ),
-      page3: AppearanceData.normalizePage3(_decodeList(prefs.getString(_kPage3)), users),
+      // Неизвестные id пропускаем; «Нотатки» стоят только на третьем экране;
+      // папки — не в доке.
+      slots: {
+        for (final e in _decodeMap(
+          prefs.getString(_kSlots),
+          (s) => AppearanceData.iconById(s, users, allFolders) != null && s != kNotesIconId ? s : null,
+        ).entries)
+          if (!(allFolders.containsKey(e.value) && kDockIcons.any((d) => d.id == e.key))) e.key: e.value,
+      },
+      page3: AppearanceData.normalizePage3(_decodeList(prefs.getString(_kPage3)), users, allFolders),
       badges: _decodeBadges(prefs.getString(_kBadges)),
     ).migrateLegacyOverrides();
   }
@@ -386,6 +480,14 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
     await put(_kSlots, data.slots.isEmpty ? null : jsonEncode(data.slots));
     await put(_kPage3, data.page3 == null ? null : jsonEncode(data.page3));
     await put(_kBadges, data.badges == null ? null : jsonEncode(data.badges));
+    await put(
+      _kFolders,
+      data.folders == null
+          ? null
+          : jsonEncode({
+              for (final e in data.folders!.entries) e.key: {'name': e.value.name, 'icons': e.value.icons},
+            }),
+    );
     value = data;
   }
 
@@ -393,6 +495,24 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
     if (s == null || s.isEmpty) return null;
     try {
       return base64Decode(s);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Map<String, HomeFolder>? _decodeFolders(String? json) {
+    if (json == null || json.isEmpty) return null;
+    try {
+      final raw = jsonDecode(json);
+      if (raw is! Map) return null;
+      return AppearanceData.normalizeFolders({
+        for (final e in raw.entries)
+          if (e.value is Map && '${e.key}'.startsWith(kFolderPrefix))
+            '${e.key}': (
+              name: '${(e.value as Map)['name'] ?? 'Папка'}',
+              icons: [for (final id in ((e.value as Map)['icons'] as List? ?? const [])) if (id is String) id],
+            ),
+      });
     } on FormatException {
       return null;
     }

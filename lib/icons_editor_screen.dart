@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, LengthL
 
 import 'appearance.dart';
 import 'home_defaults.dart';
+import 'home_folder.dart';
 import 'home_screen.dart' show HomeBadge, HomeMetrics, HomeWeatherWidget;
 import 'image_pick.dart';
 import 'settings_ui.dart';
@@ -83,7 +84,11 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
   late Map<String, String> _slots = Map.of(_store.value.slots);
   late List<String> _page3 = _savedPage3();
   late Map<String, int> _badges = Map.of(_store.value.effectiveBadges);
+  late Map<String, HomeFolder> _folders = Map.of(_store.value.effectiveFolders);
   bool _justSaved = false;
+
+  static String _foldersKey(Map<String, HomeFolder> f) =>
+      [for (final e in f.entries) '${e.key}:${e.value.name}:${e.value.icons.join(',')}'].join('|');
 
   List<String> _savedPage3() => [for (final icon in _store.value.page3Icons) icon.id];
 
@@ -92,6 +97,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         iconImages: _images,
         iconLabels: _labels,
         slots: _slots,
+        folders: _folders,
         page3: _page3,
         badges: _badges,
       );
@@ -102,7 +108,8 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       !mapEquals(_labels, _store.value.iconLabels) ||
       !mapEquals(_slots, _store.value.slots) ||
       !listEquals(_draft.page3, _store.value.page3) ||
-      !mapEquals(_badges, _store.value.effectiveBadges);
+      !mapEquals(_badges, _store.value.effectiveBadges) ||
+      _foldersKey(_folders) != _foldersKey(_store.value.effectiveFolders);
 
   void _change(VoidCallback fn) => setState(() {
         _justSaved = false;
@@ -167,6 +174,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final tab = _tab;
     final draft = _draft;
     final icon = draft.screens[tab][i];
+    if (draft.isFolder(icon)) return _openFolderEditor(tab, i, icon.id);
     final isNotes = icon.id == kNotesIconId;
     final isUser = draft.isUserIcon(icon);
     final onPage3 = tab == _page3Tab;
@@ -280,11 +288,16 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         look: draft,
         current: replaceAt == null ? null : draft.screens[tab][replaceAt],
         forPage3: tab == _page3Tab,
+        allowNewFolder: tab != _dockTab,
       ),
     );
     if (chosen == null || !mounted) return;
     if (chosen is _NewIcon) {
       await _addNewIcon();
+      return;
+    }
+    if (chosen is _NewFolder) {
+      await _addNewFolder(tab, replaceAt);
       return;
     }
     chosen as HomeIcon;
@@ -295,6 +308,63 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _putAt(tab, replaceAt!, chosen.id);
       }
     });
+  }
+
+  /// Новая папка на месте [replaceAt] вкладки [tab] (или в конец третьего
+  /// экрана): название, потом сразу экран папки, чтобы добавить иконки.
+  Future<void> _addNewFolder(int tab, int? replaceAt) async {
+    final name = await _askLabel(initial: 'Папка', placeholder: 'Название папки');
+    if (name == null || !mounted) return;
+    final id = '$kFolderPrefix${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    late int at;
+    _change(() {
+      _folders[id] = (name: name.isEmpty ? 'Папка' : name, icons: const <String>[]);
+      if (tab == _page3Tab && replaceAt == null) {
+        _page3.add(id);
+        at = _page3.length - 1;
+      } else {
+        _putAt(tab, replaceAt!, id);
+        at = replaceAt;
+      }
+    });
+    await _openFolderEditor(tab, at, id);
+  }
+
+  /// Экран папки: название, иконки внутри, удалить папку.
+  Future<void> _openFolderEditor(int tab, int i, String folderId) async {
+    await Navigator.of(context).push(CupertinoPageRoute(
+      builder: (_) => _FolderEditorScreen(
+        folderId: folderId,
+        look: () => _draft,
+        onChanged: (folder) => _change(() => _folders[folderId] = folder),
+        onDelete: () => _change(() {
+          _folders.remove(folderId);
+          if (tab == _page3Tab) {
+            _page3.remove(folderId);
+          } else {
+            _slots.remove(kAllIconGroups[tab][i].id);
+          }
+        }),
+        createIcon: _createUserIcon,
+        editBadge: _editBadge,
+      ),
+    ));
+    if (mounted) setState(() {});
+  }
+
+  /// Новая моя иконка (фото и подпись) без места; id или null.
+  Future<String?> _createUserIcon() async {
+    final bytes = await _pickImage();
+    if (bytes == null || !mounted) return null;
+    final label = await _askLabel(initial: '', placeholder: 'Например, «Банк»');
+    if (label == null || !mounted) return null;
+    final uid = _newUserIconId();
+    _change(() {
+      _userIcons[uid] = '';
+      _images[uid] = bytes;
+      if (label.isNotEmpty) _labels[uid] = label;
+    });
+    return uid;
   }
 
   /// Новая моя иконка на третьем экране: фото, потом подпись.
@@ -508,7 +578,8 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _labels = {};
         _slots = {};
         _badges = Map.of(kDefaultBadges);
-        _page3 = [for (final icon in kPage3Icons) icon.id];
+        _folders = Map.of(kDefaultFolders);
+        _page3 = List.of(kDefaultPage3);
       });
     }
   }
@@ -528,9 +599,10 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       );
       return false;
     }
-    await _store.save(draft);
+    await _store.save(draft.withoutUnplacedFolders());
     if (mounted) {
       setState(() {
+        _folders = Map.of(_store.value.effectiveFolders);
         _page3 = _savedPage3();
         _justSaved = true;
       });
@@ -550,6 +622,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _labels = Map.of(_store.value.iconLabels);
         _slots = Map.of(_store.value.slots);
         _badges = Map.of(_store.value.effectiveBadges);
+        _folders = Map.of(_store.value.effectiveFolders);
         _page3 = _savedPage3();
       });
     }
@@ -573,6 +646,10 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
     }
     if (!draft.isUserIcon(icon) && draft.isIconLabelChanged(icon)) parts.add('своя подпись');
+    if (draft.isFolder(icon)) {
+      final n = draft.folderIcons(icon).length;
+      parts.add('папка · ${n == 0 ? 'пустая' : _iconsCount(n)}');
+    }
     final badge = draft.badgeFor(icon);
     if (badge != null) parts.add('бейдж ${formatBadge(badge)}');
     if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId && badge == null)) {
@@ -580,6 +657,14 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     }
     // «стандартная» — только когда у иконки ничего не менялось.
     return parts.join(' · ');
+  }
+
+  static String _iconsCount(int n) {
+    final mod10 = n % 10, mod100 = n % 100;
+    final word = mod10 == 1 && mod100 != 11
+        ? 'иконка'
+        : (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? 'иконки' : 'иконок');
+    return '$n $word';
   }
 
   String get _hint {
@@ -717,7 +802,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       key: ValueKey('icon-tile-${_slotKey(_tab, i)}'),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image(image: draft.iconImage(icon), width: 28, height: 28, fit: BoxFit.cover),
+        child: iconOrFolder(draft, icon, 28, radius: 7, blur: false),
       ),
       leadingSize: 28,
       title: Text(draft.iconLabel(icon)),
@@ -933,7 +1018,7 @@ class _EditorPreview extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(m.iconRadius),
-            child: Image(image: look.iconImage(icon), width: s, height: s, fit: BoxFit.cover),
+            child: iconOrFolder(look, icon, s, radius: m.iconRadius),
           ),
           if (digit != null) ...[
             Positioned.fill(
@@ -1032,7 +1117,7 @@ class _EditorPreview extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(m.iconRadius * scale * 1.15),
-                child: Image(image: look.iconImage(icon), fit: BoxFit.cover),
+                child: iconOrFolder(look, icon, feedbackSize, radius: m.iconRadius * scale * 1.15, blur: false),
               ),
             ),
           ),
@@ -1181,8 +1266,24 @@ class _NewIcon {
 /// мои, все стандартные по экранам; под каждой — где она стоит сейчас.
 /// Возвращает выбранную иконку или [_NewIcon]. «Нотатки» выбрать нельзя:
 /// они всегда уже стоят на третьем экране.
+class _NewFolder {
+  const _NewFolder();
+}
+
 class _IconPicker extends StatelessWidget {
-  const _IconPicker({required this.look, required this.current, required this.forPage3});
+  const _IconPicker({
+    required this.look,
+    required this.current,
+    required this.forPage3,
+    this.allowNewFolder = false,
+    this.forFolder = false,
+  });
+
+  /// Показать «Новая папка» (экраны 1–3).
+  final bool allowNewFolder;
+
+  /// Выбор иконки в папку.
+  final bool forFolder;
 
   final AppearanceData look;
 
@@ -1204,7 +1305,7 @@ class _IconPicker extends StatelessWidget {
       final disabled = icon.id == kNotesIconId;
       final String caption;
       if (disabled) {
-        caption = forPage3 ? 'уже на экране' : 'только Экран 3';
+        caption = forFolder ? 'не в папку' : (forPage3 ? 'уже на экране' : 'только Экран 3');
       } else if (selected) {
         caption = 'здесь';
       } else {
@@ -1259,7 +1360,7 @@ class _IconPicker extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     Text(
-                      current == null ? 'Добавить иконку' : 'Выбрать иконку',
+                      forFolder ? 'Добавить в папку' : (current == null ? 'Добавить иконку' : 'Выбрать иконку'),
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
                     Positioned(
@@ -1277,10 +1378,29 @@ class _IconPicker extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
-                    if (current == null)
+                    if (current == null || allowNewFolder)
                       CupertinoListSection.insetGrouped(
                         margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                         children: [
+                          if (allowNewFolder)
+                            CupertinoListTile.notched(
+                              key: const ValueKey('new-folder'),
+                              leading: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: CupertinoColors.systemGrey,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(CupertinoIcons.square_grid_2x2, size: 18, color: CupertinoColors.white),
+                              ),
+                              leadingSize: 30,
+                              title: const Text('Новая папка'),
+                              subtitle: const Text('Название и иконки внутри'),
+                              trailing: const CupertinoListTileChevron(),
+                              onTap: () => Navigator.of(context).pop(const _NewFolder()),
+                            ),
+                          if (current == null)
                           CupertinoListTile.notched(
                             key: const ValueKey('new-icon'),
                             leading: Container(
@@ -1300,7 +1420,7 @@ class _IconPicker extends StatelessWidget {
                           ),
                         ],
                       ),
-                    if (current == null)
+                    if (current == null || allowNewFolder)
                       const Padding(
                         padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
                         child: Text(
@@ -1374,7 +1494,7 @@ class _PickerItem extends StatelessWidget {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(11),
-                    child: Image(image: look.iconImage(icon), width: 50, height: 50, fit: BoxFit.cover),
+                    child: iconOrFolder(look, icon, 50, radius: 11, blur: false),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1396,6 +1516,214 @@ class _PickerItem extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Экран папки: название, иконки внутри (до 9; порядок — как в папке),
+/// добавить готовую или новую иконку, убрать иконку (станет свободной),
+/// удалить папку. Правки сразу идут в черновик редактора — сохраняются
+/// его кнопкой «Сохранить».
+class _FolderEditorScreen extends StatefulWidget {
+  const _FolderEditorScreen({
+    required this.folderId,
+    required this.look,
+    required this.onChanged,
+    required this.onDelete,
+    required this.createIcon,
+    required this.editBadge,
+  });
+
+  final String folderId;
+  final AppearanceData Function() look;
+  final ValueChanged<HomeFolder> onChanged;
+  final VoidCallback onDelete;
+  final Future<String?> Function() createIcon;
+  final Future<void> Function(HomeIcon icon) editBadge;
+
+  @override
+  State<_FolderEditorScreen> createState() => _FolderEditorScreenState();
+}
+
+class _FolderEditorScreenState extends State<_FolderEditorScreen> {
+  late final HomeFolder _initial = widget.look().effectiveFolders[widget.folderId]!;
+  late final TextEditingController _name = TextEditingController(text: _initial.name);
+  late final List<String> _icons = List.of(_initial.icons);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _push() {
+    final name = _name.text.trim();
+    widget.onChanged((name: name.isEmpty ? 'Папка' : name, icons: List.of(_icons)));
+    setState(() {});
+  }
+
+  Future<void> _add() async {
+    final look = widget.look();
+    final chosen = await showCupertinoModalPopup<Object>(
+      context: context,
+      builder: (_) => _IconPicker(look: look, current: null, forPage3: false, forFolder: true),
+    );
+    if (chosen == null || !mounted) return;
+    String? id;
+    if (chosen is _NewIcon) {
+      id = await widget.createIcon();
+    } else if (chosen is HomeIcon) {
+      id = chosen.id;
+    }
+    if (id == null || !mounted || _icons.contains(id)) return;
+    _icons.add(id);
+    _push();
+  }
+
+  Future<void> _delete() async {
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Удалить папку?'),
+        content: const Text('Иконки из неё станут свободными — их можно будет поставить куда угодно.'),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    widget.onDelete();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = widget.look();
+    final folder = look.iconFor(widget.folderId) ?? (id: widget.folderId, asset: '', label: _name.text);
+    final dups = look.duplicates();
+    final canAdd = _icons.length < kMaxIconsPerFolder;
+
+    return CupertinoPageScaffold(
+      backgroundColor: CupertinoColors.systemGroupedBackground,
+      navigationBar: const CupertinoNavigationBar(middle: Text('Папка')),
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            Center(child: iconOrFolder(look, folder, 84, radius: 19, blur: false)),
+            const SizedBox(height: 18),
+            const Padding(padding: EdgeInsets.only(left: 16, bottom: 6), child: SectionHeader('Название')),
+            CupertinoTextField(
+              key: const ValueKey('folder-name'),
+              controller: _name,
+              placeholder: 'Название папки',
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: CupertinoColors.white, borderRadius: BorderRadius.circular(12)),
+              onChanged: (_) => _push(),
+            ),
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, bottom: 6),
+              child: SectionHeader('Иконки в папке · ${_icons.length} из $kMaxIconsPerFolder'),
+            ),
+            Container(
+              decoration: BoxDecoration(color: CupertinoColors.white, borderRadius: BorderRadius.circular(12)),
+              child: Column(
+                children: [
+                  ReorderableList(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: _icons.length,
+                    onReorder: (from, to) {
+                      if (to > from) to -= 1;
+                      _icons.insert(to, _icons.removeAt(from));
+                      _push();
+                    },
+                    itemBuilder: (context, i) {
+                      final icon = look.iconFor(_icons[i]);
+                      if (icon == null) return SizedBox(key: ValueKey('missing-$i'));
+                      final badge = look.badgeFor(icon);
+                      final duplicate = look.isDuplicate(icon, dups);
+                      return Container(
+                        key: ValueKey('folder-icon-${icon.id}'),
+                        color: CupertinoColors.white,
+                        child: CupertinoListTile.notched(
+                          leading: iconOrFolder(look, icon, 28, radius: 7, blur: false),
+                          leadingSize: 28,
+                          onTap: () async {
+                            await widget.editBadge(icon);
+                            if (mounted) setState(() {});
+                          },
+                          title: Text(look.iconLabel(icon)),
+                          subtitle: Text(
+                            [
+                              if (duplicate) 'повтор',
+                              if (badge != null) 'бейдж ${formatBadge(badge)}',
+                              if (!duplicate && badge == null) look.isUserIcon(icon) ? 'моя иконка' : 'стандартная',
+                            ].join(' · '),
+                            style: duplicate ? const TextStyle(color: CupertinoColors.destructiveRed) : null,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CupertinoButton(
+                                key: ValueKey('folder-remove-$i'),
+                                padding: const EdgeInsets.all(6),
+                                minimumSize: Size.zero,
+                                onPressed: () {
+                                  _icons.removeAt(i);
+                                  _push();
+                                },
+                                child: const Icon(CupertinoIcons.minus_circle_fill,
+                                    color: CupertinoColors.destructiveRed, size: 22),
+                              ),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: const Padding(
+                                  padding: EdgeInsets.fromLTRB(6, 8, 0, 8),
+                                  child: Icon(CupertinoIcons.line_horizontal_3, color: CupertinoColors.systemGrey2),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  if (canAdd)
+                    CupertinoListTile.notched(
+                      key: const ValueKey('folder-add'),
+                      leading: const Icon(CupertinoIcons.add_circled_solid, color: CupertinoColors.activeBlue, size: 26),
+                      title: const Text('Добавить иконку', style: TextStyle(color: CupertinoColors.activeBlue)),
+                      onTap: _add,
+                    ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 6, 16, 18),
+              child: SectionFooter(
+                'Порядок — как в папке. Убранная иконка станет свободной. Нажмите на иконку, чтобы '
+                'поставить ей бейдж; бейдж папки — сумма бейджей иконок внутри.',
+              ),
+            ),
+            Container(
+              decoration: BoxDecoration(color: CupertinoColors.white, borderRadius: BorderRadius.circular(12)),
+              child: CupertinoListTile.notched(
+                key: const ValueKey('folder-delete'),
+                leading: const Icon(CupertinoIcons.delete, color: CupertinoColors.destructiveRed),
+                title: const Text('Удалить папку', style: TextStyle(color: CupertinoColors.destructiveRed)),
+                onTap: _delete,
+              ),
+            ),
+          ],
         ),
       ),
     );

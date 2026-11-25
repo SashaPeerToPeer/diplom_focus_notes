@@ -160,7 +160,7 @@ void main() {
     expect(look.userIcons, isEmpty);
     expect(look.placed(faceTime), faceTime);
     expect(look.iconLabel(faceTime), 'Видео');
-    expect(look.page3, isNull, reason: 'пустая моя иконка без картинки убирается');
+    expect(look.page3, [kNotesIconId], reason: 'пустая моя иконка без картинки убирается');
   });
 
   test('повтор — это одинаковая картинка, подпись не важна', () {
@@ -179,7 +179,7 @@ void main() {
     final camera = kDockIcons[3];
 
     test('список приводится в порядок: «Нотатки» всегда ровно одни', () {
-      expect(AppearanceData.normalizePage3([kNotesIconId]), isNull, reason: 'как стандартный');
+      expect(AppearanceData.normalizePage3(kDefaultPage3), isNull, reason: 'как стандартный');
       expect(AppearanceData.normalizePage3([safari.id]), [kNotesIconId, safari.id]);
       expect(
         AppearanceData.normalizePage3([safari.id, kNotesIconId, 'нет такой', kNotesIconId]),

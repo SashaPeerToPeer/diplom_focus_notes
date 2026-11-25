@@ -319,6 +319,8 @@ void main() {
     });
 
     testWidgets('3-й экран: добавить, переставить «Нотатки», убрать', (tester) async {
+      // 3-й экран — только «Нотатки» (без стандартной папки «Такси»).
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [kNotesIconId])));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       final safari = kDockIcons[1];
       await tester.tap(find.text('Экран 3'));
@@ -364,10 +366,12 @@ void main() {
       await tester.tap(find.text('Убрать с экрана'));
       await tester.pumpAndSettle();
       await save(tester);
-      expect(AppearanceStore.instance.value.page3, isNull);
+      expect(AppearanceStore.instance.value.page3, [kNotesIconId]);
     });
 
     testWidgets('дубль из стандартных + своя картинка → моя иконка, дубля нет', (tester) async {
+      // 3-й экран — только «Нотатки» (без стандартной папки «Такси»).
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [kNotesIconId])));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       final faceTime = kPage1Icons[0];
       await tester.tap(find.text('Экран 3'));
@@ -397,6 +401,8 @@ void main() {
     });
 
     testWidgets('подпись меняется у самой иконки: копии нет, повтор остаётся повтором', (tester) async {
+      // 3-й экран — только «Нотатки» (без стандартной папки «Такси»).
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [kNotesIconId])));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       final faceTime = kPage1Icons[0];
       // Перевели подпись стандартной иконки.
@@ -442,6 +448,8 @@ void main() {
 
     testWidgets('«Добавить иконку» на 3-м экране: загрузить новую', (tester) async {
       final picker = _FakePicker(kTestPng);
+      // 3-й экран — только «Нотатки» (без стандартной папки «Такси»).
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [kNotesIconId])));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: picker.call));
       await tester.tap(find.text('Экран 3'));
       await tester.pumpAndSettle();
@@ -483,6 +491,8 @@ void main() {
     });
 
     testWidgets('«Нотатки»: подпись менять можно, картинку — нет', (tester) async {
+      // 3-й экран — только «Нотатки» (без стандартной папки «Такси»).
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData.empty.copyWith(page3: [kNotesIconId])));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       await tester.tap(find.text('Экран 3'));
       await tester.pumpAndSettle();
@@ -507,6 +517,7 @@ void main() {
             userIcons: {'u_1': reminders.id},
             iconLabels: {'u_1': 'Задачи'},
             slots: {reminders.id: kDockIcons[0].id},
+            page3: const [kNotesIconId],
           )));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       await tester.tap(find.text('Экран 3'));

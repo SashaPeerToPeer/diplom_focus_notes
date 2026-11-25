@@ -103,7 +103,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    expect(AppearanceStore.instance.value.effectiveBadges, {'p2_telegram': 882, 'dock_messages': 500, 'p1_facetime': 7});
+    expect(AppearanceStore.instance.value.effectiveBadges,
+        {'p2_telegram': 882, 'dock_messages': 500, 'p3_ubereats': 1, 'p1_facetime': 7});
 
     // «Нотатки».
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));

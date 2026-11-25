@@ -92,13 +92,37 @@ const List<HomeIcon> kPage2Icons = [
   (id: 'p2_novaposhta', asset: 'assets/images2/novaposhta.png', label: 'Нова Пошта'),
 ];
 
-/// Третий экран по умолчанию. Здесь нет цифр, поэтому в приложении на
-/// него можно добавлять иконки и переставлять их как угодно.
-/// «Нотатки» (kNotesIconId) обязательно стоят на этом экране — только
-/// они открывают заметки, с любого места.
+/// Стандартные иконки третьего экрана. Здесь нет цифр, поэтому в
+/// приложении на него можно добавлять иконки и папки и переставлять их
+/// как угодно. «Нотатки» (kNotesIconId) обязательно стоят на этом экране —
+/// только они открывают заметки, с любого места. Bond, Uber и Uber Eats
+/// по умолчанию лежат в папке «Такси» ([kDefaultFolders]).
 const List<HomeIcon> kPage3Icons = [
   (id: kNotesIconId, asset: 'assets/images3/notes.png', label: 'Нотатки'),
+  (id: 'p3_bond', asset: 'assets/images3/bond.webp', label: 'Bond'),
+  (id: 'p3_uber', asset: 'assets/images3/uber.webp', label: 'Uber'),
+  (id: 'p3_ubereats', asset: 'assets/images3/uber_eats.webp', label: 'Uber Eats'),
 ];
+
+/// Папка на экране: название и иконки внутри (id, по порядку).
+typedef HomeFolder = ({String name, List<String> icons});
+
+/// Папка «Такси» по умолчанию.
+const String kTaxiFolderId = 'f_taxi';
+
+/// Префикс id папок.
+const String kFolderPrefix = 'f_';
+
+/// Сколько иконок помещается в папку (одна страница 3×3).
+const int kMaxIconsPerFolder = 9;
+
+/// Папки по умолчанию.
+const Map<String, HomeFolder> kDefaultFolders = {
+  kTaxiFolderId: (name: 'Такси', icons: ['p3_bond', 'p3_uber', 'p3_ubereats']),
+};
+
+/// Третий экран по умолчанию по ячейкам: «Нотатки» и папка «Такси».
+const List<String> kDefaultPage3 = [kNotesIconId, kTaxiFolderId];
 
 /// Иконка, которая открывает заметки. Стоит только на третьем экране.
 const String kNotesIconId = 'p3_notes';
@@ -122,6 +146,7 @@ const Map<String, int> kDefaultBadges = {
   'p2_telegram': 882,
   'p1_mail': 10853,
   'dock_messages': 500,
+  'p3_ubereats': 1,
 };
 
 /// Число на бейдже, как в iOS: до 10 000 — слитно («1861»), дальше —
