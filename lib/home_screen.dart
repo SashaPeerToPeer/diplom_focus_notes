@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
-import 'gallery_screen.dart';
 import 'icon_scale_route.dart';
 import 'notes_screen.dart';
 import 'trick_logic.dart';
@@ -495,9 +494,9 @@ Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
 }
 
 /// Первая страница: сверху виджеты «Погода» и «Фото», ниже иконки.
-/// Свайп, начатый с иконки, задаёт первую цифру; «Фото» (иконка и виджет)
-/// открывает галерею; свайп вниз по верхнему левому элементу (виджет
-/// «Погода») — выход из показа.
+/// Свайп, начатый с иконки, задаёт первую цифру; свайп вниз по верхнему
+/// левому элементу (виджет «Погода») — выход из показа. Тап по «Фото»
+/// ничего не открывает: галерея пока заглушка (см. gallery_screen.dart).
 class Page1 extends BasePage {
   const Page1({super.key, required this.onIconDown})
       : super(icons: _page1Icons, firstCell: _page1FirstCell);
@@ -515,7 +514,6 @@ class Page1 extends BasePage {
 
   @override
   List<Widget> buildExtras(BuildContext context, HomeMetrics m) {
-    final photoKey = GlobalKey();
     return [
       _HomeWidgetSlot(
         m: m,
@@ -532,19 +530,9 @@ class Page1 extends BasePage {
         m: m,
         firstCol: 2,
         label: 'Фото',
-        child: GestureDetector(
-          onTap: () => openFromIcon(
-            context,
-            iconKey: photoKey,
-            iconSize: m.widgetSize,
-            iconAsset: _photoWidgetAsset,
-            child: const GalleryScreen(),
-          ),
-          child: ClipRRect(
-            key: photoKey,
-            borderRadius: BorderRadius.circular(m.widgetRadius),
-            child: Image.asset(_photoWidgetAsset, fit: BoxFit.cover),
-          ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(m.widgetRadius),
+          child: Image.asset(_photoWidgetAsset, fit: BoxFit.cover),
         ),
       ),
     ];
@@ -552,24 +540,7 @@ class Page1 extends BasePage {
 
   @override
   Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
-    final isPhotos = iconAt(cell).label == 'Фото';
-
-    return _reportTouches(
-      cell,
-      onIconDown,
-      GestureDetector(
-        onTap: isPhotos
-            ? () => openFromIcon(
-                  context,
-                  iconKey: iconKey,
-                  iconSize: iconSize,
-                  iconAsset: iconAt(cell).asset,
-                  child: const GalleryScreen(),
-                )
-            : null,
-        child: icon,
-      ),
-    );
+    return _reportTouches(cell, onIconDown, icon);
   }
 }
 

@@ -86,18 +86,16 @@ void main() {
     });
   }
 
-  testWidgets('нажатие на виджет «Фото» открывает галерею', (tester) async {
+  testWidgets('тап по виджету и иконке «Фото» ничего не открывает (галерея — заглушка)', (tester) async {
     await _pump(tester, const Size(414, 896), 44);
 
     await tester.tap(_icon('assets/widgets/photo_widget.jpg'));
     await tester.pumpAndSettle();
-    // Известная отдельная проблема галереи: её нижняя панель шире узких
-    // экранов (в тестовом шрифте буквы шире, поэтому видно и на 414).
-    // Здесь проверяем только, что галерея открылась.
-    final error = tester.takeException();
-    if (error != null) expect('$error', contains('overflowed'));
+    await tester.tap(_icon('assets/images1/photo.png'));
+    await tester.pumpAndSettle();
 
-    expect(find.text('Медиатека'), findsOneWidget);
+    expect(find.text('Медиатека'), findsNothing);
+    expect(find.byType(MyPageView), findsOneWidget);
   });
 
   testWidgets('в широком окне иконки не раздуваются', (tester) async {
