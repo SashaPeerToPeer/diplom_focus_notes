@@ -28,18 +28,32 @@ Future<void> _pump(WidgetTester tester, Size size, double top) async {
 }
 
 void main() {
-  test('эталон 414×896: иконка как на видео iPhone', () {
-    final m = HomeMetrics(const Size(414, 896), const EdgeInsets.only(top: 44));
-    expect(m.iconSize, closeTo(63.6, 0.5));
-    expect(m.columnCenter(0) - m.iconSize / 2, closeTo(32.2, 1.5));
-    expect(m.rowTop(0), closeTo(71.3, 0.5));
-    expect(m.labelSize, 13);
-    expect(m.dockSide, closeTo(12.6, 0.1));
-    // Со второго видео: шаг рядов 104, виджет 2×2 ≈ 168, подпись виджета
-    // по центру на 255,7.
+  test('эталон iPhone 14 (390×844): как на снимках экрана', () {
+    final m = HomeMetrics(const Size(390, 844), const EdgeInsets.only(top: 47));
+    expect(m.iconSize, closeTo(63.35, 0.05));
+    expect(m.labelSize, closeTo(13 * HomeMetrics.labelFontFactor, 0.01));
+    expect(m.columnCenter(0), closeTo(59.7, 0.5)); // на снимке сетка сдвинута на полпикселя
+    expect(m.columnCenter(3), closeTo(329.6, 0.5));
+    expect(m.rowPitch, closeTo(97.66, 0.05));
+    expect(m.rowTop(2), closeTo(264.0, 0.5), reason: 'FaceTime — третий ряд');
+    // Виджет 161×161, слева 24,4, сверху 67,3.
+    expect(m.widgetSize, closeTo(161.0, 0.1));
+    expect(m.widgetCenterX(0) - m.widgetSize / 2, closeTo(24.4, 0.3));
+    expect(m.rowTop(0) - m.widgetLift, closeTo(67.3, 0.3));
+    // Док: 12,5 по бокам и снизу, высота 95,7.
+    expect(m.dockSide, closeTo(12.5, 0.05));
+    expect(m.dockBottom, closeTo(12.5, 0.05));
+    expect(m.dockHeight, closeTo(95.7, 0.1));
+  });
+
+  test('iPhone XR (414×896) — как на видео: иконка 63,6, ряды 104, виджет 168', () {
+    final m = HomeMetrics(const Size(414, 896), const EdgeInsets.only(top: 48));
+    expect(m.iconSize, closeTo(63.6, 0.1));
+    expect(m.labelSize, closeTo(13 * HomeMetrics.labelFontFactor, 0.1));
+    expect(m.columnCenter(1) - m.columnCenter(0), closeTo(95.3, 0.3));
     expect(m.rowPitch, closeTo(104, 0.5));
-    expect(m.widgetSize, closeTo(168, 1.5));
-    expect(m.rowTop(0) + m.widgetSize + m.labelGap + m.labelHeight / 2, closeTo(255.7, 1.5));
+    expect(m.widgetSize, closeTo(168, 1));
+    expect(m.rowTop(0), closeTo(71.3, 0.5));
   });
 
   for (final entry in _screens.entries) {

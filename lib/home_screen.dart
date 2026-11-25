@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
@@ -157,38 +158,50 @@ class _MyPageViewState extends State<MyPageView> {
 
 /// Раскладка главного экрана под конкретный телефон.
 ///
-/// Эталон — iPhone 414×896 pt, замеры с видео: иконка 63,6 pt; центры
-/// колонок через 95,3 pt (левый край первой иконки 32,2); верх первого
-/// ряда 71,3 = строка состояния 44 + 27,3; подпись 13 pt; док отступает
-/// на 12,6 по бокам и на 13 снизу, высота ≈ 102, скругление ≈ 31, иконки
-/// дока стоят под колонками сетки.
-/// Шаг рядов 104 pt и виджеты 2×2 ≈ 168 pt — со второго видео главного экрана.
+/// Эталон — снимки экрана iPhone 14 (390×844 pt): иконка 63,35 pt; центры
+/// колонок через 90 pt; шаг рядов 97,66; верх первого ряда на 21,6 ниже
+/// строки состояния (47); подпись 13 pt, верх букв на 9,9 ниже иконки;
+/// виджет 2×2 — 161 pt (= шаг рядов + иконка), на 1,3 выше первого ряда;
+/// док отступает на 12,5 по бокам и снизу, высота 95,7, скругление ≈ 32,
+/// иконки дока стоят под колонками сетки.
 ///
-/// Под другие экраны: колонки расходятся по ширине, иконки и подписи
-/// масштабируются, но не больше, чем позволяет высота; ряды не налезают
-/// друг на друга; в широком окне сетка не шире 600 pt.
+/// Под другие экраны (как в iOS): колонки и ряды расходятся по размеру
+/// экрана, а иконки и подписи почти не меняются — на iPhone XR (414×896)
+/// иконка 63,6, на iPhone 14 — 63,35. Уменьшаются они только на узких и
+/// низких экранах, где иначе не поместятся. В широком окне сетка не шире
+/// 600 pt.
 class HomeMetrics {
   HomeMetrics(Size screen, EdgeInsets padding)
       : width = screen.width,
         height = screen.height {
     contentWidth = math.min(width, maxContentWidth);
-    final cs = contentWidth / 414;
-    final sy = height / 896;
-    scale = math.min(cs, sy * 1.08);
-    iconSize = 63.6 * scale;
-    labelSize = math.max(11.0, 13 * scale);
-    labelGap = 8 * scale;
+    final cs = contentWidth / 390;
+    final sy = height / 844;
+    final fit = math.min(cs, sy * 1.08);
+    // Больше эталона иконки растут едва заметно (414 pt → 63,6).
+    scale = fit <= 1 ? fit : 1 + (fit - 1) * 0.06;
+    iconSize = 63.35 * scale;
+    labelSize = math.max(11.0, 13 * scale * labelFontFactor);
+    labelGap = 5.1 * scale;
     labelHeight = labelSize * 1.25;
-    columnPitch = 95.3 * cs;
-    firstRowTop = padding.top + 27.3 * sy;
-    rowPitch = math.max(104 * sy, iconSize + labelGap + labelHeight + 5 * scale);
-    dockSide = (width - contentWidth) / 2 + 12.6 * cs;
-    dockBottom = 13 * sy;
-    dockHeight = iconSize + 2 * 19.5 * scale;
-    dockRadius = 31 * scale;
+    columnPitch = 89.97 * cs;
+    firstRowTop = padding.top + 21.6 * sy;
+    rowPitch = math.max(97.66 * sy, iconSize + labelGap + labelHeight + 5 * scale);
+    dockSide = (width - contentWidth) / 2 + 12.5 * cs;
+    dockBottom = 12.5 * sy;
+    dockHeight = iconSize + 32.35 * scale;
+    dockRadius = 32 * scale;
   }
 
   static const double maxContentWidth = 600;
+
+  /// На iPhone подписи набраны шрифтом SF; везде, где Flutter рисует
+  /// Roboto (Android, браузер), тот же текст при том же кегле на ≈ 8 %
+  /// меньше. Замер на 390×844: «FaceTime» 13 pt Roboto — 55 pt в ширину и 9
+  /// в высоту заглавных, на iPhone — 60,7 и 9,9. Поэтому вне iPhone кегль
+  /// 14 вместо 13 — по виду как на iPhone.
+  static double get labelFontFactor =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS ? 1.0 : 14 / 13;
 
   final double width;
   final double height;
@@ -217,12 +230,13 @@ class HomeMetrics {
 
   double get dockTop => height - dockBottom - dockHeight;
 
-  /// Квадратный виджет 2×2: на эталоне ≈ 168 pt — две колонки плюс поля;
-  /// по высоте не заходит ни на свою подпись, ни на третий ряд.
-  double get widgetSize => math.min(
-        columnPitch + iconSize + 9.4 * scale,
-        2 * rowPitch - labelGap - labelHeight - 5 * scale,
-      );
+  /// Квадратный виджет 2×2: от верха первого ряда до низа иконок второго
+  /// (на эталоне 161 pt), чуть приподнят — см. [widgetLift].
+  double get widgetSize => rowPitch + iconSize;
+
+  /// Насколько виджет выше первого ряда иконок; его подпись стоит на одной
+  /// линии с подписями второго ряда.
+  double get widgetLift => 1.33 * scale;
 
   double get widgetRadius => widgetSize * 0.13;
 
@@ -375,13 +389,13 @@ class _HomeWidgetSlot extends StatelessWidget {
     final width = math.max(m.widgetSize, m.labelWidth * 2);
     return Positioned(
       left: m.widgetCenterX(firstCol) - width / 2,
-      top: m.rowTop(0),
+      top: m.rowTop(0) - m.widgetLift,
       width: width,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox.square(dimension: m.widgetSize, child: child),
-          SizedBox(height: m.labelGap),
+          SizedBox(height: m.labelGap + m.widgetLift),
           _HomeLabel(label, m),
         ],
       ),

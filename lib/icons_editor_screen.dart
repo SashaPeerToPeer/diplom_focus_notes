@@ -1008,7 +1008,7 @@ class _EditorPreview extends StatelessWidget {
             for (final (col, title) in [(0, 'Погода'), (2, 'Фото')])
               Positioned(
                 left: m.widgetCenterX(col) - m.widgetSize / 2,
-                top: m.rowTop(0),
+                top: m.rowTop(0) - m.widgetLift,
                 width: m.widgetSize,
                 child: Opacity(
                   opacity: showDigits && !isDock ? 0.45 : 1,
@@ -1023,7 +1023,7 @@ class _EditorPreview extends StatelessWidget {
                                 child: Image(image: look.photoWidgetImage, fit: BoxFit.cover),
                               ),
                       ),
-                      SizedBox(height: m.labelGap),
+                      SizedBox(height: m.labelGap + m.widgetLift),
                       label(title),
                     ],
                   ),
