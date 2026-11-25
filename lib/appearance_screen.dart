@@ -175,8 +175,8 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                     builder: (context, look, _) {
                       final changed = [
                         for (final group in kAllIconGroups)
-                          for (final icon in group)
-                            if (look.isIconChanged(icon)) icon,
+                          for (final slot in group)
+                            if (look.isSlotChanged(slot)) slot,
                       ].length;
                       return CupertinoListTile.notched(
                         leading: const Icon(CupertinoIcons.square_grid_2x2, color: CupertinoColors.activeBlue),

@@ -107,3 +107,12 @@ const List<HomeIcon> kDockIcons = [
 
 /// Все иконки — для редактора и предзагрузки.
 const List<List<HomeIcon>> kAllIconGroups = [kPage1Icons, kPage2Icons, kPage3Icons, kDockIcons];
+
+/// Названия групп — для редактора и сообщений об ошибках.
+const List<String> kIconGroupNames = ['Экран 1', 'Экран 2', 'Экран 3', 'Док'];
+
+/// Все стандартные иконки по id.
+final Map<String, HomeIcon> kIconById = {
+  for (final group in kAllIconGroups)
+    for (final icon in group) icon.id: icon,
+};

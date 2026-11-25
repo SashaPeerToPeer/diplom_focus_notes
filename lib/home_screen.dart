@@ -261,7 +261,7 @@ class _Dock extends StatelessWidget {
               height: m.iconSize,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(m.iconRadius),
-                child: Image(image: look.iconImage(kDockIcons[col]), fit: BoxFit.cover),
+                child: Image(image: look.iconImage(look.placed(kDockIcons[col])), fit: BoxFit.cover),
               ),
             ),
         ],
@@ -282,8 +282,9 @@ abstract class BasePage extends StatelessWidget {
   /// Ячейка сетки (0–23), с которой начинаются иконки.
   final int firstCell;
 
-  /// Иконка в ячейке [cell].
-  HomeIcon iconAt(int cell) => icons[cell - firstCell];
+  /// Иконка, которая стоит в ячейке [cell] (с учётом расстановки из
+  /// настроек). Цифра определяется по ячейке, а не по иконке.
+  HomeIcon iconAt(int cell) => look.placed(icons[cell - firstCell]);
 
   /// Оборачивает иконку жестами страницы. [cell] — ячейка сетки (0–23):
   /// по ней определяется цифра. [iconKey] стоит на самой иконке, по нему

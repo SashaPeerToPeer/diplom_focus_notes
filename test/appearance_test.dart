@@ -72,4 +72,63 @@ void main() {
       findsOneWidget,
     );
   });
+
+  group('расстановка иконок', () {
+    final faceTime = kPage1Icons[0]; // ячейка 8, не цифра
+    final clock = kPage1Icons[6]; // ячейка 14 — цифра 2
+
+    test('сохраняется, переживает перезапуск; неизвестные id пропускаются', () async {
+      await AppearanceStore.instance.save(AppearanceData(slots: {clock.id: faceTime.id}));
+      expect(AppearanceStore.instance.value.placed(clock), faceTime);
+
+      SharedPreferences.setMockInitialValues({
+        'appearance_slots': '{"${clock.id}":"${faceTime.id}","${faceTime.id}":"${clock.id}","p1_tv":"нет такой"}',
+      });
+      await AppearanceStore.instance.load();
+      final look = AppearanceStore.instance.value;
+      expect(look.placed(clock), faceTime);
+      expect(look.placed(faceTime), clock);
+      expect(look.placed(kPage1Icons[7]), kPage1Icons[7], reason: 'неизвестный id → стандартная');
+      expect(look.isSlotChanged(clock), isTrue);
+      expect(look.isSlotChanged(kPage1Icons[7]), isFalse);
+    });
+
+    test('повторы ищутся на экранах 1–3, док не в счёт', () {
+      expect(AppearanceData.empty.duplicates(), isEmpty);
+
+      final withDup = AppearanceData(slots: {kPage2Icons[0].id: faceTime.id});
+      expect(withDup.duplicates(), {
+        faceTime: ['Экран 1', 'Экран 2'],
+      });
+
+      final withDock = AppearanceData(slots: {kDockIcons[0].id: faceTime.id, kPage2Icons[0].id: kDockIcons[1].id});
+      expect(withDock.duplicates(), isEmpty);
+    });
+
+    testWidgets('на главном экране иконка стоит на новом месте и даёт цифру места', (tester) async {
+      tester.view.physicalSize = const Size(414, 896);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => AppearanceStore.instance.save(
+            AppearanceData(slots: {clock.id: faceTime.id, faceTime.id: clock.id}),
+          ));
+      first = 0;
+      second = 0;
+      await tester.pumpWidget(const CupertinoApp(home: MyPageView()));
+      await tester.pump();
+
+      final faceTimeLabel = find.text('FaceTime');
+      final clockLabel = find.text(clock.label);
+      // FaceTime — в третьей колонке четвёртого ряда (место «Годинника»).
+      expect(tester.getCenter(faceTimeLabel).dy, greaterThan(tester.getCenter(clockLabel).dy));
+      expect(tester.getCenter(faceTimeLabel).dx, greaterThan(tester.getCenter(clockLabel).dx));
+
+      final faceTimeIcon = find.byWidgetPredicate(
+        (w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == faceTime.asset,
+      );
+      await tester.timedDrag(faceTimeIcon, const Offset(-300, 0), const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(first, 14, reason: 'цифра 2 — по месту, а не по иконке');
+    });
+  });
 }
