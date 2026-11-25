@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import 'appearance_screen.dart';
 import 'home_screen.dart';
 import 'lock_screen.dart';
 import 'settings_screen.dart';
@@ -34,6 +35,13 @@ class WelcomeScreen extends StatelessWidget {
                   CupertinoPageRoute(builder: (_) => const SettingsScreen()),
                 ),
                 child: const Text('Налаштування'),
+              ),
+              const SizedBox(height: 16),
+              CupertinoButton(
+                onPressed: () => Navigator.of(context).push(
+                  CupertinoPageRoute(builder: (_) => const AppearanceScreen()),
+                ),
+                child: const Text('Доп. настройки'),
               ),
               const SizedBox(height: 16),
               CupertinoButton(

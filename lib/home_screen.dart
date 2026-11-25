@@ -388,8 +388,8 @@ class _HomeWidgetSlot extends StatelessWidget {
 
 /// Виджет «Погода» в состоянии «нет данных», как на iPhone со скриншота:
 /// синий градиент и надпись «Информация о погоде недоступна».
-class _WeatherWidget extends StatelessWidget {
-  const _WeatherWidget({required this.m});
+class HomeWeatherWidget extends StatelessWidget {
+  const HomeWeatherWidget({super.key, required this.m});
 
   final HomeMetrics m;
 
@@ -466,7 +466,7 @@ class Page1 extends BasePage {
         // элементу (вне блока цифр).
         child: GestureDetector(
           onVerticalDragStart: (_) => _exitToWelcome(context),
-          child: _WeatherWidget(m: m),
+          child: HomeWeatherWidget(m: m),
         ),
       ),
       _HomeWidgetSlot(
