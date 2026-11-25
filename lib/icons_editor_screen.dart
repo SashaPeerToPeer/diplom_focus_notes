@@ -2,10 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, LengthLimitingTextInputFormatter;
 
 import 'appearance.dart';
 import 'home_defaults.dart';
-import 'home_screen.dart' show HomeMetrics, HomeWeatherWidget;
+import 'home_screen.dart' show HomeBadge, HomeMetrics, HomeWeatherWidget;
 import 'image_pick.dart';
 import 'settings_ui.dart';
 import 'trick_logic.dart';
@@ -81,6 +82,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
   late Map<String, String> _labels = Map.of(_store.value.iconLabels);
   late Map<String, String> _slots = Map.of(_store.value.slots);
   late List<String> _page3 = _savedPage3();
+  late Map<String, int> _badges = Map.of(_store.value.effectiveBadges);
   bool _justSaved = false;
 
   List<String> _savedPage3() => [for (final icon in _store.value.page3Icons) icon.id];
@@ -91,6 +93,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         iconLabels: _labels,
         slots: _slots,
         page3: _page3,
+        badges: _badges,
       );
 
   bool get _dirty =>
@@ -98,7 +101,8 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       !mapEquals(_images, _store.value.iconImages) ||
       !mapEquals(_labels, _store.value.iconLabels) ||
       !mapEquals(_slots, _store.value.slots) ||
-      !listEquals(_draft.page3, _store.value.page3);
+      !listEquals(_draft.page3, _store.value.page3) ||
+      !mapEquals(_badges, _store.value.effectiveBadges);
 
   void _change(VoidCallback fn) => setState(() {
         _justSaved = false;
@@ -150,6 +154,9 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     _userIcons[uid] = icon.id;
     final label = _labels[icon.id];
     if (label != null) _labels[uid] = label;
+    // Бейдж — у того, что стоит на этом месте.
+    final badge = _badges.remove(icon.id);
+    if (badge != null) _badges[uid] = badge;
     _putAt(tab, i, uid);
     return uid;
   }
@@ -204,6 +211,11 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
               onPressed: () => Navigator.of(ctx).pop('reset-label'),
               child: Text('Вернуть подпись «${icon.label}»'),
             ),
+          if (!isNotes)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(ctx).pop('badge'),
+              child: Text(_badges[icon.id] == null ? 'Добавить бейдж' : 'Бейдж: ${formatBadge(_badges[icon.id]!)}'),
+            ),
           if (!onPage3 && draft.isSlotChanged(slot!))
             CupertinoActionSheetAction(
               isDestructiveAction: true,
@@ -240,6 +252,8 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         await _rename(icon);
       case 'reset-label':
         _change(() => _labels.remove(icon.id));
+      case 'badge':
+        await _editBadge(icon);
       case 'reset':
         // Моя иконка не удаляется — она остаётся в «Свободных».
         _change(() {
@@ -307,6 +321,61 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       if (mounted) await showMessage(context, 'Не удалось открыть фото', '$e');
       return null;
     }
+  }
+
+  /// Красный бейдж с числом на иконке: задать, изменить или убрать.
+  Future<void> _editBadge(HomeIcon icon) async {
+    final current = _badges[icon.id];
+    final controller = TextEditingController(text: current?.toString() ?? '');
+    final result = await showCupertinoDialog<String>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Бейдж'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Красный кружок с числом на иконке, как непрочитанные на iPhone.'),
+              const SizedBox(height: 10),
+              CupertinoTextField(
+                key: const ValueKey('badge-field'),
+                controller: controller,
+                autofocus: true,
+                placeholder: 'Число, например 882',
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Отмена')),
+          if (current != null)
+            CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(ctx).pop(''),
+              child: const Text('Убрать'),
+            ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('Готово'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    final n = int.tryParse(result.trim()) ?? 0;
+    _change(() {
+      if (n > 0) {
+        _badges[icon.id] = n;
+      } else {
+        _badges.remove(icon.id);
+      }
+    });
   }
 
   /// Изменить подпись иконки. Иконка остаётся той же (копия не делается).
@@ -438,6 +507,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _images = {};
         _labels = {};
         _slots = {};
+        _badges = Map.of(kDefaultBadges);
         _page3 = [for (final icon in kPage3Icons) icon.id];
       });
     }
@@ -479,6 +549,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         _images = Map.of(_store.value.iconImages);
         _labels = Map.of(_store.value.iconLabels);
         _slots = Map.of(_store.value.slots);
+        _badges = Map.of(_store.value.effectiveBadges);
         _page3 = _savedPage3();
       });
     }
@@ -502,7 +573,11 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
     }
     if (!draft.isUserIcon(icon) && draft.isIconLabelChanged(icon)) parts.add('своя подпись');
-    if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId)) parts.add('стандартная');
+    final badge = draft.badgeFor(icon);
+    if (badge != null) parts.add('бейдж ${formatBadge(badge)}');
+    if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId && badge == null)) {
+      parts.add('стандартная');
+    }
     // «стандартная» — только когда у иконки ничего не менялось.
     return parts.join(' · ');
   }
@@ -526,6 +601,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final anyChanged = _userIcons.isNotEmpty ||
         _images.isNotEmpty ||
         _labels.isNotEmpty ||
+        !mapEquals(_badges, kDefaultBadges) ||
         _slots.isNotEmpty ||
         draft.isPage3Changed;
     final hasDigits = _tab <= 1;
@@ -893,6 +969,8 @@ class _EditorPreview extends StatelessWidget {
               ),
             ),
           ],
+          if (look.badgeFor(icon) case final count?)
+            Positioned(right: -m.badgeOffset, top: -m.badgeOffset, child: HomeBadge(count: count, m: m)),
           if (duplicate) ring(CupertinoColors.destructiveRed),
           if (hovered) ring(const Color(0xFFFFFFFF)),
           if (_isChangedAt(look, t, i))

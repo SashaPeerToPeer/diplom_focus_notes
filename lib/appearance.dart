@@ -41,6 +41,7 @@ class AppearanceData {
     this.iconLabels = const {},
     this.slots = const {},
     this.page3,
+    this.badges,
   });
 
   final Uint8List? wallpaper;
@@ -64,6 +65,10 @@ class AppearanceData {
   /// home_defaults.dart.
   final List<String>? page3;
 
+  /// Бейджи: id иконки → число. null — как в home_defaults.dart
+  /// ([kDefaultBadges]).
+  final Map<String, int>? badges;
+
   static const AppearanceData empty = AppearanceData();
 
   static const Object _keep = Object();
@@ -81,6 +86,7 @@ class AppearanceData {
     Map<String, String>? iconLabels,
     Map<String, String>? slots,
     Object? page3 = _keep,
+    Object? badges = _keep,
   }) {
     final users = userIcons ?? this.userIcons;
     return AppearanceData(
@@ -91,6 +97,7 @@ class AppearanceData {
       iconLabels: iconLabels ?? this.iconLabels,
       slots: slots ?? this.slots,
       page3: identical(page3, _keep) ? this.page3 : normalizePage3(page3 as List<String>?, users),
+      badges: identical(badges, _keep) ? this.badges : normalizeBadges(badges as Map<String, int>?),
     );
   }
 
@@ -235,6 +242,24 @@ class AppearanceData {
   ImageProvider get wallpaperImage => _image(wallpaper, kDefaultWallpaperAsset);
   ImageProvider get photoWidgetImage => _image(photoWidget, kDefaultPhotoWidgetAsset);
   ImageProvider iconImage(HomeIcon icon) => _image(iconImages[icon.id], icon.asset);
+
+  /// Бейджи с учётом стандартных.
+  Map<String, int> get effectiveBadges => badges ?? kDefaultBadges;
+
+  /// Число на бейдже иконки (null — бейджа нет). У «Нотаток» бейджа нет.
+  int? badgeFor(HomeIcon icon) => icon.id == kNotesIconId ? null : effectiveBadges[icon.id];
+
+  /// Без нулей и «Нотаток»; совпадает со стандартными — null.
+  static Map<String, int>? normalizeBadges(Map<String, int>? map) {
+    if (map == null) return null;
+    final clean = {
+      for (final e in map.entries)
+        if (e.value > 0 && e.key != kNotesIconId) e.key: e.value,
+    };
+    final same = clean.length == kDefaultBadges.length &&
+        clean.entries.every((e) => kDefaultBadges[e.key] == e.value);
+    return same ? null : clean;
+  }
   String iconLabel(HomeIcon icon) => iconLabels[icon.id] ?? icon.label;
 
   bool get hasCustomWallpaper => wallpaper != null;
@@ -319,6 +344,7 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
   static const String _kIconLabels = 'appearance_icon_labels';
   static const String _kSlots = 'appearance_slots';
   static const String _kPage3 = 'appearance_page3';
+  static const String _kBadges = 'appearance_badges';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -340,6 +366,7 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
         (s) => AppearanceData.iconById(s, users) != null && s != kNotesIconId ? s : null,
       ),
       page3: AppearanceData.normalizePage3(_decodeList(prefs.getString(_kPage3)), users),
+      badges: _decodeBadges(prefs.getString(_kBadges)),
     ).migrateLegacyOverrides();
   }
 
@@ -358,6 +385,7 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
     await put(_kIconLabels, data.iconLabels.isEmpty ? null : jsonEncode(data.iconLabels));
     await put(_kSlots, data.slots.isEmpty ? null : jsonEncode(data.slots));
     await put(_kPage3, data.page3 == null ? null : jsonEncode(data.page3));
+    await put(_kBadges, data.badges == null ? null : jsonEncode(data.badges));
     value = data;
   }
 
@@ -365,6 +393,20 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
     if (s == null || s.isEmpty) return null;
     try {
       return base64Decode(s);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Map<String, int>? _decodeBadges(String? json) {
+    if (json == null || json.isEmpty) return null;
+    try {
+      final raw = jsonDecode(json);
+      if (raw is! Map) return null;
+      return AppearanceData.normalizeBadges({
+        for (final e in raw.entries)
+          if (e.value is int) '${e.key}': e.value as int,
+      });
     } on FormatException {
       return null;
     }

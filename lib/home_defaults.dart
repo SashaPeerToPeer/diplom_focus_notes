@@ -115,6 +115,28 @@ const List<HomeIcon> kDockIcons = [
   (id: 'dock_camera', asset: 'assets/lowbarimages/camera.png', label: 'Камера'),
 ];
 
+/// Красные бейджи с числом на иконках (id иконки → число), как на
+/// iPhone, — для правдоподобия. В приложении их можно поменять, убрать или
+/// добавить на любую иконку, кроме «Нотаток».
+const Map<String, int> kDefaultBadges = {
+  'p2_telegram': 882,
+  'p1_mail': 10853,
+  'dock_messages': 500,
+};
+
+/// Число на бейдже, как в iOS: до 10 000 — слитно («1861»), дальше —
+/// с пробелом между тысячами («10 853», «36 469»).
+String formatBadge(int n) {
+  final s = '$n';
+  if (n < 10000) return s;
+  final out = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) out.write(' ');
+    out.write(s[i]);
+  }
+  return out.toString();
+}
+
 /// Все иконки — для редактора и предзагрузки.
 const List<List<HomeIcon>> kAllIconGroups = [kPage1Icons, kPage2Icons, kPage3Icons, kDockIcons];
 

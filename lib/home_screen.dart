@@ -225,6 +225,17 @@ class HomeMetrics {
   double columnCenter(int col) => width / 2 + (col - 1.5) * columnPitch;
   double rowTop(int row) => firstRowTop + row * rowPitch;
 
+  // Красный бейдж с числом (снимки iPhone 14): капсула высотой 25, с
+  // одной цифрой — круг; по 7,6 по бокам от числа; цифры ≈ 16 pt; правый
+  // край на 10,8 правее иконки, верх на 10,8 выше — длинное число растёт
+  // влево.
+  double get badgeHeight => 25.08 * scale;
+  double get badgePadding => 7.6 * scale;
+  double get badgeOffset => 10.8 * scale;
+  // Вне iPhone (Roboto) цифры чуть выше и уже, чем в SF: 16,6 даёт ту же
+  // высоту и почти ту же ширину числа, что на снимке.
+  double get badgeFontSize => (labelFontFactor == 1 ? 16 : 16.6) * scale;
+
   /// Ширина подписи: колонка минус небольшой зазор до соседней.
   double get labelWidth => columnPitch - 4 * scale;
 
@@ -273,9 +284,13 @@ class _Dock extends StatelessWidget {
               bottom: m.dockBottom + (m.dockHeight - m.iconSize) / 2,
               width: m.iconSize,
               height: m.iconSize,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(m.iconRadius),
-                child: Image(image: look.iconImage(look.placed(kDockIcons[col])), fit: BoxFit.cover),
+              child: withBadge(
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(m.iconRadius),
+                  child: Image(image: look.iconImage(look.placed(kDockIcons[col])), fit: BoxFit.cover),
+                ),
+                look.badgeFor(look.placed(kDockIcons[col])),
+                m,
               ),
             ),
         ],
@@ -346,10 +361,56 @@ abstract class BasePage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          wrapIcon(context, cell, icon, iconKey, m.iconSize),
+          wrapIcon(context, cell, withBadge(icon, look.badgeFor(iconAt(cell)), m), iconKey, m.iconSize),
           SizedBox(height: m.labelGap),
           _HomeLabel(look.iconLabel(iconAt(cell)), m),
         ],
+      ),
+    );
+  }
+}
+
+/// Иконка с красным бейджем в правом верхнем углу (без бейджа, если
+/// [count] — null). Бейдж выступает за иконку, как в iOS.
+Widget withBadge(Widget icon, int? count, HomeMetrics m) {
+  if (count == null) return icon;
+  return Stack(
+    clipBehavior: Clip.none,
+    children: [
+      icon,
+      Positioned(right: -m.badgeOffset, top: -m.badgeOffset, child: HomeBadge(count: count, m: m)),
+    ],
+  );
+}
+
+/// Красный бейдж с числом, как на iPhone: круг для одной цифры, капсула
+/// для длинных чисел; 10 000 и больше — с пробелом между тысячами.
+class HomeBadge extends StatelessWidget {
+  const HomeBadge({super.key, required this.count, required this.m});
+
+  final int count;
+  final HomeMetrics m;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = m.badgeHeight;
+    return Container(
+      key: ValueKey('badge-$count'),
+      height: h,
+      constraints: BoxConstraints(minWidth: h),
+      padding: EdgeInsets.symmetric(horizontal: m.badgePadding),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: const Color(0xFFFF3B30), borderRadius: BorderRadius.circular(h / 2)),
+      child: Text(
+        formatBadge(count),
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: m.badgeFontSize,
+          height: 1,
+          letterSpacing: 0,
+          fontWeight: FontWeight.w400,
+          color: Colors.white,
+        ),
       ),
     );
   }
