@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
+import 'appearance.dart';
 import 'home_defaults.dart';
 import 'icon_scale_route.dart';
 import 'notes_screen.dart';
@@ -56,18 +57,19 @@ class _MyPageViewState extends State<MyPageView> {
   }
 
   Future<void> _precacheImages() async {
-    final paths = [
-      kDefaultWallpaperAsset,
-      for (final icon in kDockIcons) icon.asset,
-      for (final icon in [...kPage1Icons, ...kPage2Icons, ...kPage3Icons]) icon.asset,
-      kDefaultPhotoWidgetAsset,
+    final look = AppearanceStore.instance.value;
+    final images = <ImageProvider>[
+      look.wallpaperImage,
+      look.photoWidgetImage,
+      for (final group in kAllIconGroups)
+        for (final icon in group) look.iconImage(icon),
     ];
-    for (final path in paths) {
+    for (final image in images) {
       if (!mounted) return;
       try {
-        await precacheImage(AssetImage(path), context);
+        await precacheImage(image, context);
       } catch (e) {
-        debugPrint('Ошибка предзагрузки изображения $path: $e');
+        debugPrint('Ошибка предзагрузки изображения $image: $e');
       }
     }
   }
@@ -105,18 +107,22 @@ class _MyPageViewState extends State<MyPageView> {
     // Системная кнопка «Назад» на Android не должна выкидывать из имитации.
     return PopScope(
       canPop: false,
-      child: CupertinoPageScaffold(
+      // Своё оформление из «Доп. настройки» (обои, фото, иконки) —
+      // экран перерисовывается сразу после сохранения.
+      child: ValueListenableBuilder<AppearanceData>(
+        valueListenable: AppearanceStore.instance,
+        builder: (context, look, _) => CupertinoPageScaffold(
         // Пока над экраном открывается приложение, он отдаляется,
         // размывается и темнеет — см. LaunchBackdrop.
         child: LaunchBackdropView(
           background: Container(
-            decoration: const BoxDecoration(
-              image: DecorationImage(image: AssetImage(kDefaultWallpaperAsset), fit: BoxFit.cover),
+            decoration: BoxDecoration(
+              image: DecorationImage(image: look.wallpaperImage, fit: BoxFit.cover),
             ),
           ),
           foreground: Stack(
             children: [
-              const _Dock(),
+              _Dock(look: look),
               NotificationListener<ScrollNotification>(
                 onNotification: _onScroll,
                 child: Listener(
@@ -132,9 +138,9 @@ class _MyPageViewState extends State<MyPageView> {
                     // за первой и последней страницей пустоты нет.
                     physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
                     children: [
-                      Page1(onIconDown: (i, pointer) => _onIconDown(0, i, pointer)),
-                      Page2(onIconDown: (i, pointer) => _onIconDown(1, i, pointer)),
-                      const Page3(),
+                      Page1(look: look, onIconDown: (i, pointer) => _onIconDown(0, i, pointer)),
+                      Page2(look: look, onIconDown: (i, pointer) => _onIconDown(1, i, pointer)),
+                      Page3(look: look),
                     ],
                   ),
                 ),
@@ -143,6 +149,7 @@ class _MyPageViewState extends State<MyPageView> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -224,7 +231,9 @@ class HomeMetrics {
 }
 
 class _Dock extends StatelessWidget {
-  const _Dock();
+  const _Dock({required this.look});
+
+  final AppearanceData look;
 
   @override
   Widget build(BuildContext context) {
@@ -252,7 +261,7 @@ class _Dock extends StatelessWidget {
               height: m.iconSize,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(m.iconRadius),
-                child: Image.asset(kDockIcons[col].asset, fit: BoxFit.cover),
+                child: Image(image: look.iconImage(kDockIcons[col]), fit: BoxFit.cover),
               ),
             ),
         ],
@@ -263,9 +272,12 @@ class _Dock extends StatelessWidget {
 
 /// Страница иконок 4×N. Подклассы задают только жесты на иконке.
 abstract class BasePage extends StatelessWidget {
-  const BasePage({super.key, required this.icons, this.firstCell = 0});
+  const BasePage({super.key, required this.icons, required this.look, this.firstCell = 0});
 
   final List<HomeIcon> icons;
+
+  /// Текущее оформление: свои картинки и подписи поверх значений по умолчанию.
+  final AppearanceData look;
 
   /// Ячейка сетки (0–23), с которой начинаются иконки.
   final int firstCell;
@@ -302,8 +314,8 @@ abstract class BasePage extends StatelessWidget {
     final icon = ClipRRect(
       key: iconKey,
       borderRadius: BorderRadius.circular(m.iconRadius),
-      child: Image.asset(
-        iconAt(cell).asset,
+      child: Image(
+        image: look.iconImage(iconAt(cell)),
         width: m.iconSize,
         height: m.iconSize,
         fit: BoxFit.cover,
@@ -319,7 +331,7 @@ abstract class BasePage extends StatelessWidget {
         children: [
           wrapIcon(context, cell, icon, iconKey, m.iconSize),
           SizedBox(height: m.labelGap),
-          _HomeLabel(iconAt(cell).label, m),
+          _HomeLabel(look.iconLabel(iconAt(cell)), m),
         ],
       ),
     );
@@ -429,7 +441,7 @@ Widget _reportTouches(int index, IconDownCallback onDown, Widget child) {
 /// левому элементу (виджет «Погода») — выход из показа. Тап по «Фото»
 /// ничего не открывает: галерея пока заглушка (см. gallery_screen.dart).
 class Page1 extends BasePage {
-  const Page1({super.key, required this.onIconDown})
+  const Page1({super.key, required super.look, required this.onIconDown})
       : super(icons: kPage1Icons, firstCell: kPage1FirstCell);
 
   final IconDownCallback onIconDown;
@@ -463,7 +475,7 @@ class Page1 extends BasePage {
         label: 'Фото',
         child: ClipRRect(
           borderRadius: BorderRadius.circular(m.widgetRadius),
-          child: Image.asset(kDefaultPhotoWidgetAsset, fit: BoxFit.cover),
+          child: Image(image: look.photoWidgetImage, fit: BoxFit.cover),
         ),
       ),
     ];
@@ -477,7 +489,7 @@ class Page1 extends BasePage {
 
 /// Вторая страница: свайп, начатый с иконки, задаёт вторую цифру.
 class Page2 extends BasePage {
-  const Page2({super.key, required this.onIconDown}) : super(icons: kPage2Icons);
+  const Page2({super.key, required super.look, required this.onIconDown}) : super(icons: kPage2Icons);
 
   final IconDownCallback onIconDown;
 
@@ -489,7 +501,7 @@ class Page2 extends BasePage {
 
 /// Третья страница: «Нотатки» открывают заметки с подставленным предметом.
 class Page3 extends BasePage {
-  const Page3({super.key}) : super(icons: kPage3Icons);
+  const Page3({super.key, required super.look}) : super(icons: kPage3Icons);
 
   @override
   Widget wrapIcon(BuildContext context, int cell, Widget icon, GlobalKey iconKey, double iconSize) {
@@ -502,7 +514,7 @@ class Page3 extends BasePage {
           context,
           iconKey: iconKey,
           iconSize: iconSize,
-          iconAsset: iconAt(cell).asset,
+          iconImage: look.iconImage(iconAt(cell)),
           child: NotesScreen(myList: createListOfLists(noteNumber)),
         );
       },

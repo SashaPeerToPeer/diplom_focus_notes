@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import 'appearance.dart';
+
 /// Экран «Введите код-пароль», как в iOS до 18-й версии.
 ///
 /// Размеры сняты со скриншота iPhone шириной 414 pt (высота 896 pt)
@@ -73,7 +75,8 @@ class _LockScreenState extends State<LockScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset('assets/background/background.jpg', fit: BoxFit.cover),
+            // Те же обои, что на главном экране (свои — из «Доп. настройки»).
+            Image(image: AppearanceStore.instance.value.wallpaperImage, fit: BoxFit.cover),
             BackdropFilter(
               filter: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
               child: const ColoredBox(color: Color(0x59000000)),

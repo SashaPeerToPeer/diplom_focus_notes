@@ -70,7 +70,7 @@ void main() {
       child: const _Probe(),
       startPosition: const Offset(60, 100),
       startSize: 60,
-      iconAsset: 'assets/images3/notes.png',
+      iconImage: const AssetImage('assets/images3/notes.png'),
     ));
 
     // Проходим открытие кадр за кадром.

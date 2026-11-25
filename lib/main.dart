@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_settings.dart';
+import 'appearance.dart';
 import 'welcome_screen.dart';
 
 Future<void> main() async {
@@ -20,6 +21,12 @@ Future<void> main() async {
     await AppSettings().ensureLoaded();
   } catch (e) {
     debugPrint('Не удалось загрузить настройки: $e');
+  }
+  // Своё оформление (обои, фото, иконки) — тоже до первого кадра.
+  try {
+    await AppearanceStore.instance.load();
+  } catch (e) {
+    debugPrint('Не удалось загрузить оформление: $e');
   }
 
   runApp(const MyApp());

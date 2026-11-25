@@ -24,7 +24,7 @@ class IconScaleRoute extends PageRouteBuilder {
     required this.child,
     required this.startPosition,
     required this.startSize,
-    required this.iconAsset,
+    required this.iconImage,
     super.settings,
   }) : super(
           pageBuilder: (context, animation, secondaryAnimation) => child,
@@ -50,7 +50,7 @@ class IconScaleRoute extends PageRouteBuilder {
                 completed: animation.status == AnimationStatus.completed,
                 iconCenter: startPosition,
                 iconSize: startSize,
-                iconAsset: iconAsset,
+                iconImage: iconImage,
                 child: routeChild,
               ),
             );
@@ -60,7 +60,9 @@ class IconScaleRoute extends PageRouteBuilder {
   final Widget child;
   final Offset startPosition;
   final double startSize;
-  final String iconAsset;
+
+  /// Картинка иконки, из которой «вырастает» экран.
+  final ImageProvider iconImage;
 
   static const Duration openDuration = Duration(milliseconds: 550);
   static const Duration closeDuration = Duration(milliseconds: 400);
@@ -230,7 +232,7 @@ class _AppLaunchFrame extends StatelessWidget {
     required this.completed,
     required this.iconCenter,
     required this.iconSize,
-    required this.iconAsset,
+    required this.iconImage,
     required this.child,
   });
 
@@ -242,7 +244,7 @@ class _AppLaunchFrame extends StatelessWidget {
   final bool completed;
   final Offset iconCenter;
   final double iconSize;
-  final String iconAsset;
+  final ImageProvider iconImage;
   final Widget child;
 
   /// Радиус углов иконки и радиус карточки во весь экран
@@ -305,7 +307,7 @@ class _AppLaunchFrame extends StatelessWidget {
                   IgnorePointer(
                     child: Opacity(
                       opacity: 1 - contentOpacity,
-                      child: Image.asset(iconAsset, fit: BoxFit.cover),
+                      child: Image(image: iconImage, fit: BoxFit.cover),
                     ),
                   ),
               ],
@@ -323,7 +325,7 @@ void openFromIcon(
   BuildContext context, {
   required GlobalKey iconKey,
   required double iconSize,
-  required String iconAsset,
+  required ImageProvider iconImage,
   required Widget child,
 }) {
   final renderBox = iconKey.currentContext?.findRenderObject() as RenderBox?;
@@ -337,7 +339,7 @@ void openFromIcon(
     IconScaleRoute(
       startPosition: iconCenter,
       startSize: iconSize,
-      iconAsset: iconAsset,
+      iconImage: iconImage,
       child: child,
     ),
   );
