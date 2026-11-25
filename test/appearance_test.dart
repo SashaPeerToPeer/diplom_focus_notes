@@ -22,26 +22,37 @@ void main() {
     final icon = kPage1Icons.first;
     expect((look.iconImage(icon) as AssetImage).assetName, icon.asset);
     expect(look.iconLabel(icon), icon.label);
-    expect(look.isIconChanged(icon), isFalse);
+    expect(look.isUserIcon(icon), isFalse);
+    expect(look.freeIcons, isEmpty, reason: 'стандартно все иконки стоят на экранах');
   });
 
   test('сохранённое переживает перезапуск, сброс возвращает по умолчанию', () async {
     final icon = kPage2Icons[13];
+    // Старый формат: замена прямо у стандартной иконки.
     await AppearanceStore.instance.save(AppearanceData(
       wallpaper: kTestPng,
       photoWidget: kTestPng2,
-      iconImages: {icon.id: kTestPng},
-      iconLabels: {icon.id: 'Мой банк'},
+      iconImages: {icon.id: kTestPng, kNotesIconId: kTestPng2},
+      iconLabels: {icon.id: 'Мой банк', kNotesIconId: 'Заметки'},
     ));
 
-    // «Перезапуск»: заново читаем из хранилища.
+    // «Перезапуск»: заново читаем из хранилища — замена становится моей
+    // иконкой на том же месте, стандартная не меняется и свободна.
     await AppearanceStore.instance.load();
     var look = AppearanceStore.instance.value;
     expect((look.wallpaperImage as MemoryImage).bytes, kTestPng);
     expect((look.photoWidgetImage as MemoryImage).bytes, kTestPng2);
-    expect(look.iconImage(icon), isA<MemoryImage>());
-    expect(look.iconLabel(icon), 'Мой банк');
-    expect(look.isIconChanged(icon), isTrue);
+    final mine = look.placed(icon);
+    expect(look.isUserIcon(mine), isTrue);
+    expect(look.iconImage(mine), isA<MemoryImage>());
+    expect(look.iconLabel(mine), 'Мой банк');
+    expect(look.iconImage(icon), isA<AssetImage>());
+    expect(look.iconLabel(icon), icon.label);
+    expect(look.freeIcons, [icon]);
+    // У «Нотаток» подпись остаётся, картинка — нет.
+    expect(look.iconLabel(kPage3Icons.first), 'Заметки');
+    expect(look.iconImage(kPage3Icons.first), isA<AssetImage>());
+    expect(look.page3Icons.first.id, kNotesIconId);
 
     // Сброс всего.
     await AppearanceStore.instance.save(AppearanceData.empty);
@@ -62,8 +73,10 @@ void main() {
     final faceTime = kPage1Icons.first;
     await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData(
           wallpaper: kTestPng,
-          iconImages: {faceTime.id: kTestPng2},
-          iconLabels: {faceTime.id: 'Видеозвонок'},
+          userIcons: {'u_ft': faceTime.id},
+          iconImages: {'u_ft': kTestPng2},
+          iconLabels: {'u_ft': 'Видеозвонок'},
+          slots: {faceTime.id: 'u_ft'},
         )));
     await tester.pump();
 

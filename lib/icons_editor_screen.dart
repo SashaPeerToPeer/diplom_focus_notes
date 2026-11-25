@@ -13,15 +13,16 @@ import 'trick_logic.dart';
 /// «Иконки на экранах»: все места главного экрана по вкладкам
 /// (Экран 1 / 2 / 3 / Док) с уменьшенной копией экрана и списком.
 ///
-/// На каждое место можно поставить любую стандартную иконку («Выбрать из
-/// стандартных» или перетащить на превью), а иконке — свою картинку и
-/// подпись. Цифра для фокуса привязана к месту: иконка, поставленная на
-/// место «Годинника», даёт его цифру.
+/// На каждое место можно поставить любую стандартную или свою иконку
+/// («Выбрать из стандартных» или перетащить на превью). Новая картинка
+/// или подпись у стандартной иконки делает «мою» копию на этом месте —
+/// стандартная не меняется и попадает в «Свободные иконки». Цифра для
+/// фокуса привязана к месту: иконка на месте «Годинника» даёт его цифру.
 ///
 /// Третий экран — без цифр: на него можно добавлять иконки и убирать их.
 /// «Нотатки» стоят только там (их можно переставить в любую ячейку, но
 /// нельзя заменить, убрать или поставить на другой экран) — только они
-/// открывают заметки.
+/// открывают заметки. У них можно поменять подпись, но не картинку.
 ///
 /// Как и в «Доп. настройки», изменения применяются только по «Сохранить».
 /// Если иконка стоит на экранах 1–3 дважды (док не в счёт), сохранить
@@ -71,6 +72,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
 
   int _tab = 0;
   bool _showDigits = false;
+  late Map<String, String> _userIcons = Map.of(_store.value.userIcons);
   late Map<String, Uint8List> _images = Map.of(_store.value.iconImages);
   late Map<String, String> _labels = Map.of(_store.value.iconLabels);
   late Map<String, String> _slots = Map.of(_store.value.slots);
@@ -79,10 +81,16 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
 
   List<String> _savedPage3() => [for (final icon in _store.value.page3Icons) icon.id];
 
-  AppearanceData get _draft =>
-      _store.value.copyWith(iconImages: _images, iconLabels: _labels, slots: _slots, page3: _page3);
+  AppearanceData get _draft => _store.value.copyWith(
+        userIcons: _userIcons,
+        iconImages: _images,
+        iconLabels: _labels,
+        slots: _slots,
+        page3: _page3,
+      );
 
   bool get _dirty =>
+      !mapEquals(_userIcons, _store.value.userIcons) ||
       !mapEquals(_images, _store.value.iconImages) ||
       !mapEquals(_labels, _store.value.iconLabels) ||
       !mapEquals(_slots, _store.value.slots) ||
@@ -103,27 +111,37 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     }
   }
 
+  /// Поставить иконку [iconId] на место [i] вкладки [tab].
+  void _putAt(int tab, int i, String iconId) {
+    if (tab == _page3Tab) {
+      _page3[i] = iconId;
+    } else {
+      _place(kAllIconGroups[tab][i].id, iconId);
+    }
+  }
+
   /// Поменять местами иконки мест [a] и [b] текущей вкладки
   /// (перетаскивание на превью).
   void _swap(int a, int b) {
     if (a == b) return;
-    if (_tab == _page3Tab) {
-      _change(() {
-        final t = _page3[a];
-        _page3[a] = _page3[b];
-        _page3[b] = t;
-      });
-      return;
-    }
-    final draft = _draft;
-    final slotA = kAllIconGroups[_tab][a];
-    final slotB = kAllIconGroups[_tab][b];
-    final iconA = draft.placed(slotA).id;
-    final iconB = draft.placed(slotB).id;
+    final icons = _draft.screens[_tab];
+    final iconA = icons[a].id;
+    final iconB = icons[b].id;
     _change(() {
-      _place(slotA.id, iconB);
-      _place(slotB.id, iconA);
+      _putAt(_tab, a, iconB);
+      _putAt(_tab, b, iconA);
     });
+  }
+
+  /// Иконка, которую можно менять на месте [i] вкладки [tab]: «моя» — как
+  /// есть; из стандартной делается «моя» копия и встаёт на это место
+  /// (стандартная освобождается). Вызывать внутри [_change].
+  String _editableAt(int tab, int i, HomeIcon icon) {
+    if (_userIcons.containsKey(icon.id) || icon.id == kNotesIconId) return icon.id;
+    final uid = '${AppearanceData.userIconPrefix}${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    _userIcons[uid] = icon.id;
+    _putAt(tab, i, uid);
+    return uid;
   }
 
   // ── действия с местом ──
@@ -133,15 +151,19 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final draft = _draft;
     final icon = draft.screens[tab][i];
     final isNotes = icon.id == kNotesIconId;
+    final isUser = draft.isUserIcon(icon);
     final onPage3 = tab == _page3Tab;
     final slot = onPage3 ? null : kAllIconGroups[tab][i];
+    final base = isUser ? kIconById[draft.userIcons[icon.id]]! : icon;
 
     final String message;
     if (isNotes) {
-      message = 'Открывают заметки. Стоят только на 3-м экране — '
-          'переставить можно, зажав и перетащив на превью.';
+      message = 'Открывают заметки. Картинку менять нельзя, подпись — можно. '
+          'Переставить — зажать и перетащить на превью (только на 3-м экране).';
+    } else if (isUser) {
+      message = 'Моя иконка (сделана из «${base.label}»)';
     } else if (slot == null || icon.id == slot.id) {
-      message = 'Стандартная: «${icon.label}»';
+      message = 'Стандартная: «${icon.label}». Новая картинка или подпись сделает из неё мою иконку.';
     } else {
       message = 'Стандартная на этом месте: «${slot.label}»';
     }
@@ -157,25 +179,32 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
               onPressed: () => Navigator.of(ctx).pop('standard'),
               child: const Text('Выбрать из стандартных'),
             ),
-          CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(ctx).pop('image'),
-            child: const Text('Выбрать картинку'),
-          ),
+          if (!isNotes)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(ctx).pop('image'),
+              child: const Text('Выбрать картинку'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.of(ctx).pop('label'),
             child: const Text('Изменить подпись'),
           ),
+          if (isNotes && draft.isIconLabelChanged(icon))
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(ctx).pop('reset-label'),
+              child: const Text('Вернуть подпись «Нотатки»'),
+            ),
           if (!onPage3 && draft.isSlotChanged(slot!))
             CupertinoActionSheetAction(
               isDestructiveAction: true,
               onPressed: () => Navigator.of(ctx).pop('reset'),
-              child: const Text('Сбросить к стандартной'),
+              child: Text('Вернуть стандартную «${slot.label}»'),
             ),
-          if (onPage3 && draft.isIconChanged(icon))
+          if (onPage3 && isUser)
             CupertinoActionSheetAction(
               isDestructiveAction: true,
               onPressed: () => Navigator.of(ctx).pop('reset'),
-              child: const Text('Сбросить картинку и подпись'),
+              child: Text('Вернуть стандартную «${base.label}»'),
             ),
           if (onPage3 && !isNotes)
             CupertinoActionSheetAction(
@@ -195,19 +224,18 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       case 'standard':
         await _chooseStandard(replaceAt: i);
       case 'image':
-        await _pickImage(icon);
+        await _pickImage(icon, onSet: (fn) => _change(() => fn(_editableAt(tab, i, icon))));
       case 'label':
-        await _rename(icon);
+        await _rename(icon, onSet: (fn) => _change(() => fn(_editableAt(tab, i, icon))));
+      case 'reset-label':
+        _change(() => _labels.remove(icon.id));
       case 'reset':
+        // Моя иконка не удаляется — она остаётся в «Свободных».
         _change(() {
           if (slot != null) {
-            // На место возвращается стандартная иконка в стандартном виде.
             _slots.remove(slot.id);
-            _images.remove(slot.id);
-            _labels.remove(slot.id);
           } else {
-            _images.remove(icon.id);
-            _labels.remove(icon.id);
+            _page3[i] = base.id;
           }
         });
       case 'remove':
@@ -215,14 +243,14 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     }
   }
 
-  /// Выбор из стандартных: заменить иконку места [replaceAt] текущей
-  /// вкладки или (без [replaceAt]) добавить на третий экран.
+  /// Выбор из стандартных и моих: заменить иконку места [replaceAt]
+  /// текущей вкладки или (без [replaceAt]) добавить на третий экран.
   Future<void> _chooseStandard({int? replaceAt}) async {
     final tab = _tab;
     final draft = _draft;
     final chosen = await showCupertinoModalPopup<HomeIcon>(
       context: context,
-      builder: (_) => _StandardPicker(
+      builder: (_) => _IconPicker(
         look: draft,
         current: replaceAt == null ? null : draft.screens[tab][replaceAt],
         forPage3: tab == _page3Tab,
@@ -230,19 +258,17 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     );
     if (chosen == null || !mounted) return;
     _change(() {
-      if (tab == _page3Tab) {
-        if (replaceAt == null) {
-          _page3.add(chosen.id);
-        } else {
-          _page3[replaceAt] = chosen.id;
-        }
+      if (tab == _page3Tab && replaceAt == null) {
+        _page3.add(chosen.id);
       } else {
-        _place(kAllIconGroups[tab][replaceAt!].id, chosen.id);
+        _putAt(tab, replaceAt!, chosen.id);
       }
     });
   }
 
-  Future<void> _pickImage(HomeIcon icon) async {
+  /// Выбрать картинку. [onSet] получает функцию, которую нужно вызвать с
+  /// id иконки, куда записать картинку.
+  Future<void> _pickImage(HomeIcon icon, {required void Function(void Function(String id)) onSet}) async {
     Uint8List? bytes;
     try {
       bytes = await widget.pickImage(PickPurpose.icon);
@@ -251,11 +277,12 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       return;
     }
     if (bytes == null || !mounted) return;
-    _change(() => _images[icon.id] = bytes!);
+    onSet((id) => _images[id] = bytes!);
   }
 
-  Future<void> _rename(HomeIcon icon) async {
-    final controller = TextEditingController(text: _draft.iconLabel(icon));
+  Future<void> _rename(HomeIcon icon, {required void Function(void Function(String id)) onSet}) async {
+    final draft = _draft;
+    final controller = TextEditingController(text: draft.iconLabel(icon));
     final result = await showCupertinoDialog<String>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
@@ -283,14 +310,69 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     controller.dispose();
     if (result == null || !mounted) return;
     final text = result.trim();
-    // Пусто или как стандартная — значит, своей подписи нет.
-    _change(() {
+    // Ничего не поменялось — ничего не делаем (и копию не создаём).
+    if (text == draft.iconLabel(icon) || (text.isEmpty && !draft.isIconLabelChanged(icon))) return;
+    onSet((id) {
+      // Пусто или как у стандартной — своей подписи нет.
       if (text.isEmpty || text == icon.label) {
-        _labels.remove(icon.id);
+        _labels.remove(id);
       } else {
-        _labels[icon.id] = text;
+        _labels[id] = text;
       }
     });
+  }
+
+  /// Меню моей иконки, которая нигде не стоит.
+  Future<void> _openFree(HomeIcon icon) async {
+    final draft = _draft;
+    if (!draft.isUserIcon(icon)) {
+      await showMessage(
+        context,
+        draft.iconLabel(icon),
+        'Стандартная иконка, сейчас нигде не стоит. Поставить её можно через «Выбрать из стандартных» '
+            'у нужного места или «+» на 3-м экране.',
+      );
+      return;
+    }
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(draft.iconLabel(icon)),
+        message: const Text('Моя иконка, сейчас нигде не стоит'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.of(ctx).pop('image'),
+            child: const Text('Выбрать картинку'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.of(ctx).pop('label'),
+            child: const Text('Изменить подпись'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop('delete'),
+            child: const Text('Удалить иконку'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Отмена'),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'image':
+        await _pickImage(icon, onSet: (fn) => _change(() => fn(icon.id)));
+      case 'label':
+        await _rename(icon, onSet: (fn) => _change(() => fn(icon.id)));
+      case 'delete':
+        _change(() {
+          _userIcons.remove(icon.id);
+          _images.remove(icon.id);
+          _labels.remove(icon.id);
+        });
+    }
   }
 
   Future<void> _resetAll() async {
@@ -299,7 +381,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       builder: (ctx) => CupertinoAlertDialog(
         title: const Text('Сбросить все иконки?'),
         content: const Text(
-          'Расстановка, картинки и подписи вернутся к стандартным, '
+          'Расстановка вернётся к стандартной, мои иконки удалятся, '
           'добавленные на 3-й экран иконки уберутся (после «Сохранить»).',
         ),
         actions: [
@@ -314,6 +396,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     );
     if (ok == true) {
       _change(() {
+        _userIcons = {};
         _images = {};
         _labels = {};
         _slots = {};
@@ -354,6 +437,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       if (!await _save()) return;
     } else {
       setState(() {
+        _userIcons = Map.of(_store.value.userIcons);
         _images = Map.of(_store.value.iconImages);
         _labels = Map.of(_store.value.iconLabels);
         _slots = Map.of(_store.value.slots);
@@ -373,13 +457,13 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     if (digit != null) parts.add('цифра $digit');
     if (icon.id == kNotesIconId) parts.add('открывают заметки');
     if (_tab != _dockTab && dups.containsKey(icon)) parts.add('повтор');
-    if (_tab != _page3Tab) {
+    if (draft.isUserIcon(icon)) {
+      parts.add('моя иконка');
+    } else if (_tab != _page3Tab) {
       final slot = kAllIconGroups[_tab][i];
       if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
     }
-    if (draft.isIconImageChanged(icon)) parts.add('своя картинка');
-    // Стандартное название видно в меню иконки.
-    if (draft.isIconLabelChanged(icon)) parts.add('своя подпись');
+    if (icon.id == kNotesIconId && draft.isIconLabelChanged(icon)) parts.add('своя подпись');
     if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId)) parts.add('стандартная');
     return parts.join(' · ');
   }
@@ -399,7 +483,12 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final draft = _draft;
     final dups = draft.duplicates();
     final icons = draft.screens[_tab];
-    final anyChanged = _images.isNotEmpty || _labels.isNotEmpty || _slots.isNotEmpty || draft.isPage3Changed;
+    final free = draft.freeIcons;
+    final anyChanged = _userIcons.isNotEmpty ||
+        _images.isNotEmpty ||
+        _labels.isNotEmpty ||
+        _slots.isNotEmpty ||
+        draft.isPage3Changed;
     final hasDigits = _tab <= 1;
     final canAdd = _tab == _page3Tab && icons.length < kMaxIconsPerPage;
 
@@ -486,6 +575,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
                     ),
                 ],
               ),
+              _FreeIconsSection(look: draft, icons: free, onTap: _openFree),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
                 child: CupertinoButton(
@@ -528,6 +618,74 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
         ],
       ),
       onTap: () => _openAt(i),
+    );
+  }
+}
+
+/// «Свободные иконки» под списком: стандартные и мои, которые сейчас
+/// нигде не стоят.
+class _FreeIconsSection extends StatelessWidget {
+  const _FreeIconsSection({required this.look, required this.icons, required this.onTap});
+
+  final AppearanceData look;
+  final List<HomeIcon> icons;
+  final ValueChanged<HomeIcon> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('free-icons'),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+            child: SectionHeader('Свободные иконки · ${icons.length}'),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            decoration: BoxDecoration(
+              color: CupertinoColors.white,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: icons.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                    child: Text(
+                      'Все иконки стоят на экранах.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: CupertinoColors.secondaryLabel),
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, c) => Wrap(
+                      children: [
+                        for (final icon in icons)
+                          _PickerItem(
+                            key: ValueKey('free-tile-${icon.id}'),
+                            width: c.maxWidth / 4,
+                            icon: icon,
+                            look: look,
+                            selected: false,
+                            caption: look.isUserIcon(icon) ? 'моя' : 'стандартная',
+                            accent: look.isUserIcon(icon),
+                            onTap: () => onTap(icon),
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 6, 20, 0),
+            child: Text(
+              'Сюда попадают иконки, которые убрали или заменили. Новая картинка или подпись '
+              'делает из стандартной иконки мою, а стандартная остаётся свободной.',
+              style: TextStyle(fontSize: 13, color: CupertinoColors.secondaryLabel),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -895,11 +1053,12 @@ class _EditorPreview extends StatelessWidget {
   }
 }
 
-/// «Выбрать из стандартных»: все стандартные иконки по экранам; под
-/// каждой — где она стоит сейчас. Возвращает выбранную иконку.
-/// «Нотатки» выбрать нельзя: они всегда уже стоят на третьем экране.
-class _StandardPicker extends StatelessWidget {
-  const _StandardPicker({required this.look, required this.current, required this.forPage3});
+/// «Выбрать из стандартных»: сверху свободные иконки (стандартные и мои),
+/// потом мои, потом все стандартные по экранам; под каждой — где она
+/// стоит сейчас. Возвращает выбранную иконку. «Нотатки» выбрать нельзя:
+/// они всегда уже стоят на третьем экране.
+class _IconPicker extends StatelessWidget {
+  const _IconPicker({required this.look, required this.current, required this.forPage3});
 
   final AppearanceData look;
 
@@ -913,6 +1072,49 @@ class _StandardPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final where = look.whereIcons();
     final textStyle = CupertinoTheme.of(context).textTheme.textStyle;
+    final free = look.freeIcons;
+    final mine = look.userIconList;
+
+    Widget item(String keyPrefix, HomeIcon icon, double width) {
+      final selected = icon.id == current?.id;
+      final disabled = icon.id == kNotesIconId;
+      final String caption;
+      if (disabled) {
+        caption = forPage3 ? 'уже на экране' : 'только Экран 3';
+      } else if (selected) {
+        caption = 'здесь';
+      } else {
+        caption = where[icon.id] == null ? 'свободна' : _joinPlaces(where[icon.id]!);
+      }
+      return _PickerItem(
+        key: ValueKey('$keyPrefix-${icon.id}'),
+        width: width,
+        icon: icon,
+        look: look,
+        selected: selected,
+        caption: caption,
+        accent: selected || where[icon.id] == null,
+        onTap: disabled ? null : () => Navigator.of(context).pop(icon),
+      );
+    }
+
+    Widget section(String title, String keyPrefix, List<HomeIcon> icons) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+              child: SectionHeader(title),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: LayoutBuilder(
+                builder: (context, c) => Wrap(
+                  children: [for (final icon in icons) item(keyPrefix, icon, c.maxWidth / 4)],
+                ),
+              ),
+            ),
+          ],
+        );
 
     return DefaultTextStyle(
       style: textStyle,
@@ -933,7 +1135,7 @@ class _StandardPicker extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     Text(
-                      current == null ? 'Добавить иконку' : 'Стандартные иконки',
+                      current == null ? 'Добавить иконку' : 'Выбрать иконку',
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
                     Positioned(
@@ -951,29 +1153,10 @@ class _StandardPicker extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
-                    for (var g = 0; g < kAllIconGroups.length; g++) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                        child: SectionHeader(kIconGroupNames[g]),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Wrap(
-                          children: [
-                            for (final icon in kAllIconGroups[g])
-                              _PickerItem(
-                                icon: icon,
-                                look: look,
-                                selected: icon.id == current?.id,
-                                where: where[icon.id],
-                                disabledNote: icon.id == kNotesIconId
-                                    ? (forPage3 ? 'уже на экране' : 'только Экран 3')
-                                    : null,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    if (free.isNotEmpty) section('Свободные', 'free-icon', free),
+                    if (mine.isNotEmpty) section('Мои иконки', 'user-icon', mine),
+                    for (var g = 0; g < kAllIconGroups.length; g++)
+                      section('Стандартные · ${kIconGroupNames[g]}', 'std-icon', kAllIconGroups[g]),
                   ],
                 ),
               ),
@@ -985,46 +1168,42 @@ class _StandardPicker extends StatelessWidget {
   }
 }
 
+/// Иконка с подписью и строкой «где стоит» — для окна выбора и
+/// «Свободных иконок».
 class _PickerItem extends StatelessWidget {
   const _PickerItem({
+    super.key,
+    required this.width,
     required this.icon,
     required this.look,
     required this.selected,
-    required this.where,
-    this.disabledNote,
+    required this.caption,
+    required this.onTap,
+    this.accent = false,
   });
 
+  final double width;
   final HomeIcon icon;
   final AppearanceData look;
   final bool selected;
+  final String caption;
 
-  /// Где стоит сейчас (null — нигде).
-  final List<String>? where;
+  /// null — выбрать нельзя (иконка приглушена).
+  final VoidCallback? onTap;
 
-  /// Почему иконку нельзя выбрать (null — можно).
-  final String? disabledNote;
+  /// Подпись синим (свободна / здесь / моя).
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
-    final itemWidth = (MediaQuery.sizeOf(context).width - 24) / 4;
-    final disabled = disabledNote != null;
-    final String caption;
-    if (disabled) {
-      caption = disabledNote!;
-    } else if (selected) {
-      caption = 'здесь';
-    } else {
-      caption = where == null ? 'не стоит' : _joinPlaces(where!);
-    }
-
+    final disabled = onTap == null;
     return GestureDetector(
-      key: ValueKey('std-icon-${icon.id}'),
       behavior: HitTestBehavior.opaque,
-      onTap: disabled ? null : () => Navigator.of(context).pop(icon),
+      onTap: onTap,
       child: Opacity(
         opacity: disabled ? 0.4 : 1,
         child: SizedBox(
-          width: itemWidth,
+          width: width,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
@@ -1056,7 +1235,7 @@ class _PickerItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 10.5,
-                    color: selected ? CupertinoColors.activeBlue : CupertinoColors.secondaryLabel,
+                    color: accent ? CupertinoColors.activeBlue : CupertinoColors.secondaryLabel,
                   ),
                 ),
               ],

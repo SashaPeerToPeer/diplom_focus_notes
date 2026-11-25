@@ -144,7 +144,7 @@ void main() {
   group('Иконки на экранах', () {
     final reminders = kPage1Icons[5]; // ячейка 13 — цифра 1
 
-    testWidgets('своя картинка и подпись, отметка «изменено», сохранение', (tester) async {
+    testWidgets('новая картинка и подпись делают мою иконку, стандартная не меняется', (tester) async {
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
 
       // Подсказка для фокусника: у ячеек с цифрами видно цифру.
@@ -161,9 +161,13 @@ void main() {
       await tester.tap(find.text('Готово'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('своя картинка'), findsOneWidget);
-      expect(find.text('Задачи'), findsWidgets);
-      expect(AppearanceStore.instance.value.iconLabels, isEmpty, reason: 'до «Сохранить» ничего не меняется');
+      final tile = find.byKey(ValueKey('icon-tile-${reminders.id}'));
+      expect(find.descendant(of: tile, matching: find.text('Задачи')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('цифра 1 · моя иконка')), findsOneWidget);
+      // Стандартная «Нагадування» освободилась — она внизу, в «Свободных».
+      await _scrollTo(tester, find.byKey(ValueKey('free-tile-${reminders.id}')));
+      expect(find.byKey(ValueKey('free-tile-${reminders.id}')), findsOneWidget);
+      expect(AppearanceStore.instance.value.userIcons, isEmpty, reason: 'до «Сохранить» ничего не меняется');
 
       await tester.runAsync(() async {
         await tester.tap(find.text('Сохранить'));
@@ -171,21 +175,38 @@ void main() {
       });
       await tester.pumpAndSettle();
       final look = AppearanceStore.instance.value;
-      expect(look.iconLabel(reminders), 'Задачи');
-      expect(look.iconImages[reminders.id], kTestPng);
+      final mine = look.placed(reminders);
+      expect(look.isUserIcon(mine), isTrue, reason: 'одна копия — и для картинки, и для подписи');
+      expect(look.userIcons.length, 1);
+      expect(look.iconLabel(mine), 'Задачи');
+      expect(look.iconImages[mine.id], kTestPng);
+      expect(look.iconLabel(reminders), reminders.label);
+      expect(look.iconImage(reminders), isA<AssetImage>());
     });
 
     testWidgets('сброс одной иконки и всех иконок', (tester) async {
       await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData(
-            iconImages: {reminders.id: kTestPng},
-            iconLabels: {reminders.id: 'Задачи', kDockIcons.first.id: 'Звонки'},
+            userIcons: {'u_1': reminders.id, 'u_2': kDockIcons.first.id},
+            iconImages: {'u_1': kTestPng},
+            iconLabels: {'u_1': 'Задачи', 'u_2': 'Звонки'},
+            slots: {reminders.id: 'u_1', kDockIcons.first.id: 'u_2'},
           )));
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
 
       await _tapTile(tester, reminders);
-      await tester.tap(find.text('Сбросить к стандартной'));
+      await tester.tap(find.text('Вернуть стандартную «${reminders.label}»'));
       await tester.pumpAndSettle();
-      expect(find.text(reminders.label), findsWidgets);
+      expect(
+        find.descendant(of: find.byKey(ValueKey('icon-tile-${reminders.id}')), matching: find.text(reminders.label)),
+        findsOneWidget,
+      );
+      // Моя иконка не удалилась — она теперь свободна; её можно удалить.
+      await _scrollTo(tester, find.byKey(const ValueKey('free-tile-u_1')));
+      await tester.tap(find.byKey(const ValueKey('free-tile-u_1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Удалить иконку'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('free-tile-u_1')), findsNothing);
 
       await _scrollTo(tester, find.text('Сбросить все иконки'));
       await tester.tap(find.text('Сбросить все иконки'));
@@ -199,8 +220,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final look = AppearanceStore.instance.value;
+      expect(look.userIcons, isEmpty);
       expect(look.iconImages, isEmpty);
       expect(look.iconLabels, isEmpty);
+      expect(look.slots, isEmpty);
     });
 
     Future<void> save(WidgetTester tester) async {
@@ -223,7 +246,7 @@ void main() {
       await _tapTile(tester, reminders);
       await tester.tap(find.text('Выбрать из стандартных'));
       await tester.pumpAndSettle();
-      expect(find.text('Стандартные иконки'), findsOneWidget);
+      expect(find.text('Выбрать иконку'), findsOneWidget);
       await tester.scrollUntilVisible(find.byKey(ValueKey('std-icon-${instagram.id}')), 150,
           scrollable: find.byType(Scrollable).last);
       await tester.tap(find.byKey(ValueKey('std-icon-${instagram.id}')));
@@ -342,6 +365,74 @@ void main() {
       await tester.pumpAndSettle();
       await save(tester);
       expect(AppearanceStore.instance.value.page3, isNull);
+    });
+
+    testWidgets('дубль из стандартных + своя картинка → моя иконка, дубля нет', (tester) async {
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      final faceTime = kPage1Icons[0];
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-add')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(ValueKey('std-icon-${faceTime.id}')), 150,
+          scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.byKey(ValueKey('std-icon-${faceTime.id}')));
+      await tester.pumpAndSettle();
+      await _scrollTop(tester);
+      expect(find.byKey(const ValueKey('duplicates-warning')), findsOneWidget);
+
+      await _tapTile(tester, faceTime, key: 'icon-tile-p3-1');
+      await tester.tap(find.text('Выбрать картинку'));
+      await tester.pumpAndSettle();
+      await _scrollTop(tester);
+      expect(find.byKey(const ValueKey('duplicates-warning')), findsNothing);
+
+      await save(tester);
+      final look = AppearanceStore.instance.value;
+      final mine = look.page3Icons[1];
+      expect(look.isUserIcon(mine), isTrue);
+      expect(look.iconImages[mine.id], kTestPng);
+      expect(look.placed(faceTime), faceTime, reason: 'стандартный FaceTime на 1-м экране не тронут');
+      expect(look.iconImage(faceTime), isA<AssetImage>());
+    });
+
+    testWidgets('«Нотатки»: подпись менять можно, картинку — нет', (tester) async {
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+      await _tapTile(tester, kPage3Icons.first, key: 'icon-tile-p3-0');
+      expect(find.text('Выбрать картинку'), findsNothing);
+      await tester.tap(find.text('Изменить подпись'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('icon-label-field')), 'Заметки');
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      final look = AppearanceStore.instance.value;
+      expect(look.iconLabels, {kNotesIconId: 'Заметки'});
+      expect(look.userIcons, isEmpty, reason: '«Нотатки» не копируются');
+      expect(look.page3Icons.single.id, kNotesIconId);
+    });
+
+    testWidgets('в окне выбора сверху — свободные иконки, стандартные и мои', (tester) async {
+      await tester.runAsync(() => AppearanceStore.instance.save(AppearanceData(
+            userIcons: {'u_1': reminders.id},
+            iconLabels: {'u_1': 'Задачи'},
+            slots: {reminders.id: kDockIcons[0].id},
+          )));
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('СВОБОДНЫЕ'), findsOneWidget);
+      expect(find.byKey(ValueKey('free-icon-${reminders.id}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('free-icon-u_1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('free-icon-u_1')));
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect(AppearanceStore.instance.value.page3, [kNotesIconId, 'u_1']);
     });
 
     testWidgets('«Нотатки» нельзя поставить на 1-й экран', (tester) async {
