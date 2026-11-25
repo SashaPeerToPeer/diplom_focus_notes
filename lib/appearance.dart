@@ -15,10 +15,12 @@ import 'home_defaults.dart';
 /// привязана к месту, а не к иконке: если на место «Годинника» поставить
 /// FaceTime, FaceTime будет давать цифру «Годинника».
 ///
-/// Стандартные иконки не меняются. Если иконке на месте дать свою
-/// картинку или подпись, появляется «моя» иконка — копия стандартной со
-/// своей картинкой/подписью ([userIcons]); она встаёт на это место, а
-/// стандартная освобождается и её можно поставить в другое место.
+/// Иконка — это картинка. Подпись — просто надпись под ней: её можно
+/// поменять у любой иконки (например, перевести), иконка остаётся той же.
+/// Картинку стандартной иконки не меняют: новая картинка — это новая,
+/// «моя» иконка ([userIcons]); она встаёт на это место, а стандартная
+/// освобождается. Мои иконки можно и загрузить с нуля. Повтором считается
+/// одна и та же картинка дважды на экранах 1–3.
 ///
 /// Третий экран устроен иначе: цифр там нет, поэтому это просто список
 /// иконок по порядку ячеек ([page3]); на него можно добавлять иконки.
@@ -44,14 +46,14 @@ class AppearanceData {
   final Uint8List? wallpaper;
   final Uint8List? photoWidget;
 
-  /// «Мои» иконки: id → id стандартной иконки, из которой сделана
-  /// (от неё берётся картинка или подпись, если своих нет).
+  /// «Мои» иконки: id → id стандартной иконки, вместо которой сделана
+  /// ('' — загружена с нуля). Картинка — в [iconImages].
   final Map<String, String> userIcons;
 
   /// Картинки «моих» иконок: id → байты картинки.
   final Map<String, Uint8List> iconImages;
 
-  /// Подписи «моих» иконок (и «Нотаток»): id → подпись.
+  /// Свои подписи любых иконок: id → подпись.
   final Map<String, String> iconLabels;
 
   /// Расстановка: id места → id иконки, которая там стоит (только то,
@@ -94,14 +96,19 @@ class AppearanceData {
 
   static final List<String> _defaultPage3 = [for (final i in kPage3Icons) i.id];
 
+  /// Подпись моей иконки, загруженной с нуля, если своей нет.
+  static const String newIconLabel = 'Иконка';
+
   /// Иконка по id: стандартная или «моя» (null — такой нет).
   static HomeIcon? iconById(String? id, Map<String, String> userIcons) {
     if (id == null) return null;
     final standard = kIconById[id];
     if (standard != null) return standard;
-    final base = kIconById[userIcons[id]];
-    if (base == null) return null;
-    return (id: id, asset: base.asset, label: base.label);
+    final baseId = userIcons[id];
+    if (baseId == null) return null;
+    final base = kIconById[baseId];
+    // Картинка моей иконки всегда своя; asset — только запасной.
+    return (id: id, asset: base?.asset ?? kPage1Icons.first.asset, label: base?.label ?? newIconLabel);
   }
 
   HomeIcon? iconFor(String? id) => iconById(id, userIcons);
@@ -139,7 +146,7 @@ class AppearanceData {
     var n = 0;
     for (final group in [kPage1Icons, kPage2Icons, kDockIcons]) {
       for (final slot in group) {
-        if (isSlotChanged(slot)) n++;
+        if (isSlotChanged(slot) || isIconLabelChanged(placed(slot))) n++;
       }
     }
     for (var i = 0; i < page3Icons.length; i++) {
@@ -193,21 +200,37 @@ class AppearanceData {
     ];
   }
 
-  /// Иконки, которые стоят больше одного раза на экранах 1–3 (док не
-  /// считается): иконка → названия экранов, где она стоит.
+  /// Ключ картинки иконки: одинаковый — одна и та же картинка.
+  String imageKey(HomeIcon icon) {
+    final bytes = iconImages[icon.id];
+    if (bytes == null) return 'asset:${icon.asset}';
+    // Сравниваем содержимое: одно и то же фото, загруженное дважды, — повтор.
+    return 'bytes:${bytes.length}:${Object.hashAll(bytes)}';
+  }
+
+  /// Картинки, которые стоят больше одного раза на экранах 1–3 (док не
+  /// считается): первая из таких иконок → названия экранов, где картинка
+  /// стоит. Подпись не важна.
   Map<HomeIcon, List<String>> duplicates() {
     final where = <String, List<String>>{};
+    final first = <String, HomeIcon>{};
     final all = screens;
     for (var g = 0; g < 3; g++) {
       for (final icon in all[g]) {
-        where.putIfAbsent(icon.id, () => []).add(kIconGroupNames[g]);
+        final key = imageKey(icon);
+        first.putIfAbsent(key, () => icon);
+        where.putIfAbsent(key, () => []).add(kIconGroupNames[g]);
       }
     }
     return {
       for (final e in where.entries)
-        if (e.value.length > 1) iconFor(e.key)!: e.value,
+        if (e.value.length > 1) first[e.key]!: e.value,
     };
   }
+
+  /// Иконка [icon] — повтор (её картинка стоит на экранах 1–3 не раз).
+  bool isDuplicate(HomeIcon icon, Map<HomeIcon, List<String>> dups) =>
+      dups.keys.any((d) => imageKey(d) == imageKey(icon));
 
   ImageProvider get wallpaperImage => _image(wallpaper, kDefaultWallpaperAsset);
   ImageProvider get photoWidgetImage => _image(photoWidget, kDefaultPhotoWidgetAsset);
@@ -222,35 +245,57 @@ class AppearanceData {
   bool isIconImageChanged(HomeIcon icon) => iconImages.containsKey(icon.id);
   bool isIconLabelChanged(HomeIcon icon) => iconLabels.containsKey(icon.id);
 
-  /// Старый формат: свои картинки и подписи стандартных иконок меняли
-  /// саму стандартную иконку. Теперь из каждой такой делается «моя»
-  /// иконка и встаёт на те же места. У «Нотаток» остаётся подпись,
-  /// картинка сбрасывается.
+  /// Приводит в порядок данные старых версий:
+  /// - своя картинка прямо у стандартной иконки → моя иконка с этой
+  ///   картинкой (и подписью) на тех же местах; у «Нотаток» картинка
+  ///   просто сбрасывается;
+  /// - моя иконка без своей картинки (раньше копия делалась и при смене
+  ///   подписи) → обратно стандартная, подпись переходит к ней.
   AppearanceData migrateLegacyOverrides() {
-    final legacy = {...iconImages.keys, ...iconLabels.keys}
-        .where((id) => kIconById.containsKey(id) && !(id == kNotesIconId && !iconImages.containsKey(id)))
-        .toList();
-    if (legacy.isEmpty) return this;
     final users = Map.of(userIcons);
     final images = Map.of(iconImages);
     final labels = Map.of(iconLabels);
     final newSlots = Map.of(slots);
-    var newPage3 = [for (final i in page3Icons) i.id];
-    for (final id in legacy) {
-      final image = images.remove(id);
-      if (id == kNotesIconId) continue;
-      final label = labels.remove(id);
-      final uid = '$userIconPrefix$id';
-      users[uid] = id;
-      if (image != null) images[uid] = image;
-      if (label != null) labels[uid] = label;
+    var newPage3 = [for (final id in page3 ?? [for (final i in kPage3Icons) i.id]) id];
+    var changed = false;
+
+    void replace(String from, String? to) {
       for (final group in [kPage1Icons, kPage2Icons, kDockIcons]) {
         for (final slot in group) {
-          if ((newSlots[slot.id] ?? slot.id) == id) newSlots[slot.id] = uid;
+          if ((newSlots[slot.id] ?? slot.id) != from) continue;
+          if (to == null || to == slot.id) {
+            newSlots.remove(slot.id);
+          } else {
+            newSlots[slot.id] = to;
+          }
         }
       }
-      newPage3 = [for (final p in newPage3) p == id ? uid : p];
+      newPage3 = [
+        for (final p in newPage3)
+          if (p != from) p else if (to != null) to,
+      ];
     }
+
+    for (final id in images.keys.where(kIconById.containsKey).toList()) {
+      changed = true;
+      final image = images.remove(id)!;
+      if (id == kNotesIconId) continue;
+      final uid = '$userIconPrefix$id';
+      users[uid] = id;
+      images[uid] = image;
+      final label = labels.remove(id);
+      if (label != null) labels[uid] = label;
+      replace(id, uid);
+    }
+    for (final uid in users.keys.where((u) => !images.containsKey(u)).toList()) {
+      changed = true;
+      final baseId = users.remove(uid)!;
+      final label = labels.remove(uid);
+      final base = baseId.isEmpty ? null : baseId;
+      if (base != null && label != null) labels.putIfAbsent(base, () => label);
+      replace(uid, base);
+    }
+    if (!changed) return this;
     return copyWith(userIcons: users, iconImages: images, iconLabels: labels, slots: newSlots, page3: newPage3);
   }
 
@@ -277,10 +322,11 @@ class AppearanceStore extends ValueNotifier<AppearanceData> {
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    // «Мои» иконки — только из существующих стандартных и не из «Нотаток».
+    // «Мои» иконки: вместо существующей стандартной (не «Нотаток») или
+    // загруженные с нуля ('').
     final users = _decodeMap(
       prefs.getString(_kUserIcons),
-      (s) => kIconById.containsKey(s) && s != kNotesIconId ? s : null,
+      (s) => s.isEmpty || (kIconById.containsKey(s) && s != kNotesIconId) ? s : null,
     );
     value = AppearanceData(
       wallpaper: _decodeBytes(prefs.getString(_kWallpaper)),

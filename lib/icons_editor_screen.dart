@@ -13,11 +13,13 @@ import 'trick_logic.dart';
 /// «Иконки на экранах»: все места главного экрана по вкладкам
 /// (Экран 1 / 2 / 3 / Док) с уменьшенной копией экрана и списком.
 ///
-/// На каждое место можно поставить любую стандартную или свою иконку
-/// («Выбрать из стандартных» или перетащить на превью). Новая картинка
-/// или подпись у стандартной иконки делает «мою» копию на этом месте —
-/// стандартная не меняется и попадает в «Свободные иконки». Цифра для
-/// фокуса привязана к месту: иконка на месте «Годинника» даёт его цифру.
+/// На каждое место можно поставить любую готовую иконку — стандартную
+/// или мою («Выбрать из готовых» или перетащить на превью). Иконка — это
+/// картинка: новая картинка у стандартной иконки делает новую, «мою»
+/// иконку на этом месте, а стандартная не меняется и попадает в
+/// «Свободные иконки». Подпись можно поменять у любой иконки — иконка
+/// остаётся той же. Цифра для фокуса привязана к месту: иконка на месте
+/// «Годинника» даёт его цифру.
 ///
 /// Третий экран — без цифр: на него можно добавлять иконки и убирать их.
 /// «Нотатки» стоят только там (их можно переставить в любую ячейку, но
@@ -25,8 +27,8 @@ import 'trick_logic.dart';
 /// открывают заметки. У них можно поменять подпись, но не картинку.
 ///
 /// Как и в «Доп. настройки», изменения применяются только по «Сохранить».
-/// Если иконка стоит на экранах 1–3 дважды (док не в счёт), сохранить
-/// нельзя.
+/// Если одна картинка стоит на экранах 1–3 дважды (док не в счёт),
+/// сохранить нельзя.
 class IconsEditorScreen extends StatefulWidget {
   const IconsEditorScreen({super.key, this.pickImage = pickImageFromGallery});
 
@@ -54,9 +56,11 @@ int _cellFor(int tab, int i) => tab == 0 ? kPage1FirstCell + i : i;
 /// на третьем экране — номер ячейки.
 String _slotKey(int tab, int i) => tab == _page3Tab ? 'p3-$i' : kAllIconGroups[tab][i].id;
 
-/// Место [i] на вкладке [tab] отличается от стандартного.
-bool _isChangedAt(AppearanceData look, int tab, int i) =>
-    tab == _page3Tab ? look.isPage3ChangedAt(i) : look.isSlotChanged(kAllIconGroups[tab][i]);
+/// Место [i] на вкладке [tab] отличается от стандартного (другая иконка
+/// или своя подпись).
+bool _isChangedAt(AppearanceData look, int tab, int i) => tab == _page3Tab
+    ? look.isPage3ChangedAt(i)
+    : look.isSlotChanged(kAllIconGroups[tab][i]) || look.isIconLabelChanged(look.screens[tab][i]);
 
 /// «Экран 1, Экран 2» или «Экран 1 ×2».
 String _joinPlaces(List<String> names) {
@@ -133,13 +137,19 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     });
   }
 
-  /// Иконка, которую можно менять на месте [i] вкладки [tab]: «моя» — как
-  /// есть; из стандартной делается «моя» копия и встаёт на это место
-  /// (стандартная освобождается). Вызывать внутри [_change].
-  String _editableAt(int tab, int i, HomeIcon icon) {
-    if (_userIcons.containsKey(icon.id) || icon.id == kNotesIconId) return icon.id;
-    final uid = '${AppearanceData.userIconPrefix}${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  static String _newUserIconId() =>
+      '${AppearanceData.userIconPrefix}${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+
+  /// Куда записать новую картинку для иконки [icon] на месте [i] вкладки
+  /// [tab]: у моей иконки меняется её картинка; у стандартной картинку не
+  /// трогаем — делается новая моя иконка (с той же подписью) и встаёт на
+  /// это место, стандартная освобождается. Вызывать внутри [_change].
+  String _imageTargetAt(int tab, int i, HomeIcon icon) {
+    if (_userIcons.containsKey(icon.id)) return icon.id;
+    final uid = _newUserIconId();
     _userIcons[uid] = icon.id;
+    final label = _labels[icon.id];
+    if (label != null) _labels[uid] = label;
     _putAt(tab, i, uid);
     return uid;
   }
@@ -154,18 +164,19 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final isUser = draft.isUserIcon(icon);
     final onPage3 = tab == _page3Tab;
     final slot = onPage3 ? null : kAllIconGroups[tab][i];
-    final base = isUser ? kIconById[draft.userIcons[icon.id]]! : icon;
+    // Стандартная, вместо которой сделана моя иконка (null — загружена с нуля).
+    final base = isUser ? kIconById[draft.userIcons[icon.id]] : icon;
+    final labelChanged = !isUser && draft.isIconLabelChanged(icon);
 
     final String message;
     if (isNotes) {
       message = 'Открывают заметки. Картинку менять нельзя, подпись — можно. '
           'Переставить — зажать и перетащить на превью (только на 3-м экране).';
     } else if (isUser) {
-      message = 'Моя иконка (сделана из «${base.label}»)';
-    } else if (slot == null || icon.id == slot.id) {
-      message = 'Стандартная: «${icon.label}». Новая картинка или подпись сделает из неё мою иконку.';
+      message = base == null ? 'Моя иконка' : 'Моя иконка (вместо «${base.label}»)';
     } else {
-      message = 'Стандартная на этом месте: «${slot.label}»';
+      message = 'Стандартная иконка. Подпись можно поменять. Новая картинка — это новая, '
+          'моя иконка: она встанет сюда, а стандартная освободится.';
     }
 
     final action = await showCupertinoModalPopup<String>(
@@ -177,22 +188,21 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
           if (!isNotes)
             CupertinoActionSheetAction(
               onPressed: () => Navigator.of(ctx).pop('standard'),
-              child: const Text('Выбрать из стандартных'),
+              child: const Text('Выбрать из готовых'),
             ),
           if (!isNotes)
             CupertinoActionSheetAction(
               onPressed: () => Navigator.of(ctx).pop('image'),
-              child: const Text('Выбрать картинку'),
+              child: Text(isUser ? 'Заменить картинку' : 'Новая картинка'),
             ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.of(ctx).pop('label'),
             child: const Text('Изменить подпись'),
           ),
-          if (isNotes && draft.isIconLabelChanged(icon))
+          if (labelChanged)
             CupertinoActionSheetAction(
-              isDestructiveAction: true,
               onPressed: () => Navigator.of(ctx).pop('reset-label'),
-              child: const Text('Вернуть подпись «Нотатки»'),
+              child: Text('Вернуть подпись «${icon.label}»'),
             ),
           if (!onPage3 && draft.isSlotChanged(slot!))
             CupertinoActionSheetAction(
@@ -200,7 +210,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
               onPressed: () => Navigator.of(ctx).pop('reset'),
               child: Text('Вернуть стандартную «${slot.label}»'),
             ),
-          if (onPage3 && isUser)
+          if (onPage3 && isUser && base != null)
             CupertinoActionSheetAction(
               isDestructiveAction: true,
               onPressed: () => Navigator.of(ctx).pop('reset'),
@@ -224,9 +234,10 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       case 'standard':
         await _chooseStandard(replaceAt: i);
       case 'image':
-        await _pickImage(icon, onSet: (fn) => _change(() => fn(_editableAt(tab, i, icon))));
+        final bytes = await _pickImage();
+        if (bytes != null) _change(() => _images[_imageTargetAt(tab, i, icon)] = bytes);
       case 'label':
-        await _rename(icon, onSet: (fn) => _change(() => fn(_editableAt(tab, i, icon))));
+        await _rename(icon);
       case 'reset-label':
         _change(() => _labels.remove(icon.id));
       case 'reset':
@@ -235,7 +246,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
           if (slot != null) {
             _slots.remove(slot.id);
           } else {
-            _page3[i] = base.id;
+            _page3[i] = base!.id;
           }
         });
       case 'remove':
@@ -243,12 +254,13 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     }
   }
 
-  /// Выбор из стандартных и моих: заменить иконку места [replaceAt]
-  /// текущей вкладки или (без [replaceAt]) добавить на третий экран.
+  /// Выбор из готовых (свободные, мои, стандартные): заменить иконку места
+  /// [replaceAt] текущей вкладки или (без [replaceAt]) добавить на третий
+  /// экран — тогда можно и загрузить новую.
   Future<void> _chooseStandard({int? replaceAt}) async {
     final tab = _tab;
     final draft = _draft;
-    final chosen = await showCupertinoModalPopup<HomeIcon>(
+    final chosen = await showCupertinoModalPopup<Object>(
       context: context,
       builder: (_) => _IconPicker(
         look: draft,
@@ -257,6 +269,11 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       ),
     );
     if (chosen == null || !mounted) return;
+    if (chosen is _NewIcon) {
+      await _addNewIcon();
+      return;
+    }
+    chosen as HomeIcon;
     _change(() {
       if (tab == _page3Tab && replaceAt == null) {
         _page3.add(chosen.id);
@@ -266,23 +283,50 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     });
   }
 
-  /// Выбрать картинку. [onSet] получает функцию, которую нужно вызвать с
-  /// id иконки, куда записать картинку.
-  Future<void> _pickImage(HomeIcon icon, {required void Function(void Function(String id)) onSet}) async {
-    Uint8List? bytes;
-    try {
-      bytes = await widget.pickImage(PickPurpose.icon);
-    } catch (e) {
-      if (mounted) await showMessage(context, 'Не удалось открыть фото', '$e');
-      return;
-    }
+  /// Новая моя иконка на третьем экране: фото, потом подпись.
+  Future<void> _addNewIcon() async {
+    final bytes = await _pickImage();
     if (bytes == null || !mounted) return;
-    onSet((id) => _images[id] = bytes!);
+    final label = await _askLabel(initial: '', placeholder: 'Например, «Банк»');
+    if (label == null || !mounted) return;
+    _change(() {
+      final uid = _newUserIconId();
+      _userIcons[uid] = '';
+      _images[uid] = bytes;
+      if (label.isNotEmpty) _labels[uid] = label;
+      _page3.add(uid);
+    });
   }
 
-  Future<void> _rename(HomeIcon icon, {required void Function(void Function(String id)) onSet}) async {
+  /// Выбрать фото для иконки (null — отменили или не удалось).
+  Future<Uint8List?> _pickImage() async {
+    try {
+      final bytes = await widget.pickImage(PickPurpose.icon);
+      return mounted ? bytes : null;
+    } catch (e) {
+      if (mounted) await showMessage(context, 'Не удалось открыть фото', '$e');
+      return null;
+    }
+  }
+
+  /// Изменить подпись иконки. Иконка остаётся той же (копия не делается).
+  Future<void> _rename(HomeIcon icon) async {
     final draft = _draft;
-    final controller = TextEditingController(text: draft.iconLabel(icon));
+    final text = await _askLabel(initial: draft.iconLabel(icon), placeholder: icon.label);
+    if (text == null || !mounted || text == draft.iconLabel(icon)) return;
+    // Пусто или как стандартная — своей подписи нет.
+    _change(() {
+      if (text.isEmpty || text == icon.label) {
+        _labels.remove(icon.id);
+      } else {
+        _labels[icon.id] = text;
+      }
+    });
+  }
+
+  /// Окно «Подпись иконки» (null — «Отмена»).
+  Future<String?> _askLabel({required String initial, required String placeholder}) async {
+    final controller = TextEditingController(text: initial);
     final result = await showCupertinoDialog<String>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
@@ -293,7 +337,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
             key: const ValueKey('icon-label-field'),
             controller: controller,
             autofocus: true,
-            placeholder: icon.label,
+            placeholder: placeholder,
             clearButtonMode: OverlayVisibilityMode.editing,
           ),
         ),
@@ -308,51 +352,42 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       ),
     );
     controller.dispose();
-    if (result == null || !mounted) return;
-    final text = result.trim();
-    // Ничего не поменялось — ничего не делаем (и копию не создаём).
-    if (text == draft.iconLabel(icon) || (text.isEmpty && !draft.isIconLabelChanged(icon))) return;
-    onSet((id) {
-      // Пусто или как у стандартной — своей подписи нет.
-      if (text.isEmpty || text == icon.label) {
-        _labels.remove(id);
-      } else {
-        _labels[id] = text;
-      }
-    });
+    return result?.trim();
   }
 
-  /// Меню моей иконки, которая нигде не стоит.
+  /// Меню иконки, которая нигде не стоит.
   Future<void> _openFree(HomeIcon icon) async {
     final draft = _draft;
-    if (!draft.isUserIcon(icon)) {
-      await showMessage(
-        context,
-        draft.iconLabel(icon),
-        'Стандартная иконка, сейчас нигде не стоит. Поставить её можно через «Выбрать из стандартных» '
-            'у нужного места или «+» на 3-м экране.',
-      );
-      return;
-    }
+    final isUser = draft.isUserIcon(icon);
     final action = await showCupertinoModalPopup<String>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
         title: Text(draft.iconLabel(icon)),
-        message: const Text('Моя иконка, сейчас нигде не стоит'),
+        message: Text(
+          '${isUser ? 'Моя' : 'Стандартная'} иконка, сейчас нигде не стоит. Поставить её можно '
+          'через «Выбрать из готовых» у нужного места или «+» на 3-м экране.',
+        ),
         actions: [
-          CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(ctx).pop('image'),
-            child: const Text('Выбрать картинку'),
-          ),
+          if (isUser)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(ctx).pop('image'),
+              child: const Text('Заменить картинку'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.of(ctx).pop('label'),
             child: const Text('Изменить подпись'),
           ),
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.of(ctx).pop('delete'),
-            child: const Text('Удалить иконку'),
-          ),
+          if (!isUser && draft.isIconLabelChanged(icon))
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(ctx).pop('reset-label'),
+              child: Text('Вернуть подпись «${icon.label}»'),
+            ),
+          if (isUser)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(ctx).pop('delete'),
+              child: const Text('Удалить иконку'),
+            ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.of(ctx).pop(),
@@ -363,9 +398,12 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     if (!mounted) return;
     switch (action) {
       case 'image':
-        await _pickImage(icon, onSet: (fn) => _change(() => fn(icon.id)));
+        final bytes = await _pickImage();
+        if (bytes != null) _change(() => _images[icon.id] = bytes);
       case 'label':
-        await _rename(icon, onSet: (fn) => _change(() => fn(icon.id)));
+        await _rename(icon);
+      case 'reset-label':
+        _change(() => _labels.remove(icon.id));
       case 'delete':
         _change(() {
           _userIcons.remove(icon.id);
@@ -415,7 +453,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
       await showMessage(
         context,
         'Нельзя сохранить',
-        'Иконка может стоять на экранах только один раз (док не в счёт). Повторяются:\n'
+        'Одна картинка может стоять на экранах только один раз (док не в счёт). Повторяются:\n'
             '${dups.entries.map((e) => '«${draft.iconLabel(e.key)}» — ${_joinPlaces(e.value)}').join('\n')}',
       );
       return false;
@@ -456,15 +494,16 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
     final digit = _digitFor(_tab, _cellFor(_tab, i));
     if (digit != null) parts.add('цифра $digit');
     if (icon.id == kNotesIconId) parts.add('открывают заметки');
-    if (_tab != _dockTab && dups.containsKey(icon)) parts.add('повтор');
+    if (_tab != _dockTab && draft.isDuplicate(icon, dups)) parts.add('повтор');
     if (draft.isUserIcon(icon)) {
       parts.add('моя иконка');
     } else if (_tab != _page3Tab) {
       final slot = kAllIconGroups[_tab][i];
       if (icon.id != slot.id) parts.add('вместо «${slot.label}»');
     }
-    if (icon.id == kNotesIconId && draft.isIconLabelChanged(icon)) parts.add('своя подпись');
+    if (!draft.isUserIcon(icon) && draft.isIconLabelChanged(icon)) parts.add('своя подпись');
     if (parts.isEmpty || (!_isChangedAt(draft, _tab, i) && icon.id != kNotesIconId)) parts.add('стандартная');
+    // «стандартная» — только когда у иконки ничего не менялось.
     return parts.join(' · ');
   }
 
@@ -536,7 +575,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
                   tab: _tab,
                   look: draft,
                   showDigits: _showDigits,
-                  duplicates: dups.keys.toSet(),
+                  duplicateKeys: {for (final d in dups.keys) draft.imageKey(d)},
                   onTap: _openAt,
                   onSwap: _swap,
                   onAdd: canAdd ? () => _chooseStandard() : null,
@@ -597,7 +636,7 @@ class _IconsEditorScreenState extends State<IconsEditorScreen> {
   }
 
   Widget _tile(int i, HomeIcon icon, AppearanceData draft, Map<HomeIcon, List<String>> dups) {
-    final duplicate = _tab != _dockTab && dups.containsKey(icon);
+    final duplicate = _tab != _dockTab && draft.isDuplicate(icon, dups);
     return CupertinoListTile.notched(
       key: ValueKey('icon-tile-${_slotKey(_tab, i)}'),
       leading: ClipRRect(
@@ -679,8 +718,8 @@ class _FreeIconsSection extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 6, 20, 0),
             child: Text(
-              'Сюда попадают иконки, которые убрали или заменили. Новая картинка или подпись '
-              'делает из стандартной иконки мою, а стандартная остаётся свободной.',
+              'Сюда попадают иконки, которые убрали или заменили. Новая картинка у стандартной '
+              'иконки делает новую, мою иконку, а стандартная остаётся здесь.',
               style: TextStyle(fontSize: 13, color: CupertinoColors.secondaryLabel),
             ),
           ),
@@ -732,7 +771,7 @@ class _DuplicatesWarning extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              'Повторяются: '
+              'Повторяются картинки: '
               '${dups.entries.map((e) => '«${look.iconLabel(e.key)}» (${_joinPlaces(e.value)})').join(', ')}. '
               'Так сохранить нельзя.',
               style: const TextStyle(fontSize: 13, height: 1.3, color: CupertinoColors.destructiveRed),
@@ -756,7 +795,7 @@ class _EditorPreview extends StatelessWidget {
     required this.tab,
     required this.look,
     required this.showDigits,
-    required this.duplicates,
+    required this.duplicateKeys,
     required this.onTap,
     required this.onSwap,
     required this.onAdd,
@@ -765,7 +804,8 @@ class _EditorPreview extends StatelessWidget {
   final int tab;
   final AppearanceData look;
   final bool showDigits;
-  final Set<HomeIcon> duplicates;
+  /// Ключи картинок, которые повторяются (см. [AppearanceData.imageKey]).
+  final Set<String> duplicateKeys;
   final ValueChanged<int> onTap;
   final void Function(int from, int to) onSwap;
   final VoidCallback? onAdd;
@@ -810,7 +850,7 @@ class _EditorPreview extends StatelessWidget {
     /// Картинка иконки с отметками: изменена, повтор, цифра, наведение.
     Widget face(int t, int i, {required bool active, int? digit, bool hovered = false}) {
       final icon = screens[t][i];
-      final duplicate = active && !isDock && duplicates.contains(icon);
+      final duplicate = active && !isDock && duplicateKeys.contains(look.imageKey(icon));
 
       return Stack(
         clipBehavior: Clip.none,
@@ -1053,9 +1093,15 @@ class _EditorPreview extends StatelessWidget {
   }
 }
 
-/// «Выбрать из стандартных»: сверху свободные иконки (стандартные и мои),
-/// потом мои, потом все стандартные по экранам; под каждой — где она
-/// стоит сейчас. Возвращает выбранную иконку. «Нотатки» выбрать нельзя:
+/// Ответ окна выбора «загрузить новую иконку».
+class _NewIcon {
+  const _NewIcon();
+}
+
+/// «Выбрать из готовых» / «Добавить иконку»: при добавлении сверху —
+/// «Загрузить новую иконку»; дальше свободные иконки (стандартные и мои),
+/// мои, все стандартные по экранам; под каждой — где она стоит сейчас.
+/// Возвращает выбранную иконку или [_NewIcon]. «Нотатки» выбрать нельзя:
 /// они всегда уже стоят на третьем экране.
 class _IconPicker extends StatelessWidget {
   const _IconPicker({required this.look, required this.current, required this.forPage3});
@@ -1153,6 +1199,37 @@ class _IconPicker extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
+                    if (current == null)
+                      CupertinoListSection.insetGrouped(
+                        margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        children: [
+                          CupertinoListTile.notched(
+                            key: const ValueKey('new-icon'),
+                            leading: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: CupertinoColors.activeBlue,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(CupertinoIcons.photo, size: 18, color: CupertinoColors.white),
+                            ),
+                            leadingSize: 30,
+                            title: const Text('Загрузить новую иконку'),
+                            subtitle: const Text('Своё фото и подпись'),
+                            trailing: const CupertinoListTileChevron(),
+                            onTap: () => Navigator.of(context).pop(const _NewIcon()),
+                          ),
+                        ],
+                      ),
+                    if (current == null)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
+                        child: Text(
+                          'или выберите готовую:',
+                          style: TextStyle(fontSize: 13, color: CupertinoColors.secondaryLabel),
+                        ),
+                      ),
                     if (free.isNotEmpty) section('Свободные', 'free-icon', free),
                     if (mine.isNotEmpty) section('Мои иконки', 'user-icon', mine),
                     for (var g = 0; g < kAllIconGroups.length; g++)

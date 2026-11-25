@@ -151,7 +151,7 @@ void main() {
       expect(find.text('цифра 1 · стандартная'), findsOneWidget);
 
       await _tapTile(tester, reminders);
-      await tester.tap(find.text('Выбрать картинку'));
+      await tester.tap(find.text('Новая картинка'));
       await tester.pumpAndSettle();
 
       await _tapTile(tester, reminders);
@@ -244,7 +244,7 @@ void main() {
 
       // На место «Нагадування» (цифра 1) — Instagram со второго экрана.
       await _tapTile(tester, reminders);
-      await tester.tap(find.text('Выбрать из стандартных'));
+      await tester.tap(find.text('Выбрать из готовых'));
       await tester.pumpAndSettle();
       expect(find.text('Выбрать иконку'), findsOneWidget);
       await tester.scrollUntilVisible(find.byKey(ValueKey('std-icon-${instagram.id}')), 150,
@@ -269,7 +269,7 @@ void main() {
       await tester.tap(find.text('Экран 2'));
       await tester.pumpAndSettle();
       await _tapTile(tester, instagram);
-      await tester.tap(find.text('Выбрать из стандартных'));
+      await tester.tap(find.text('Выбрать из готовых'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('std-icon-${reminders.id}')));
       await tester.pumpAndSettle();
@@ -354,7 +354,7 @@ void main() {
 
       // У «Нотаток» нет «Выбрать из стандартных» и «Убрать с экрана».
       await _tapTile(tester, kPage3Icons.first, key: 'icon-tile-p3-1');
-      expect(find.text('Выбрать из стандартных'), findsNothing);
+      expect(find.text('Выбрать из готовых'), findsNothing);
       expect(find.text('Убрать с экрана'), findsNothing);
       await tester.tap(find.text('Отмена'));
       await tester.pumpAndSettle();
@@ -382,7 +382,7 @@ void main() {
       expect(find.byKey(const ValueKey('duplicates-warning')), findsOneWidget);
 
       await _tapTile(tester, faceTime, key: 'icon-tile-p3-1');
-      await tester.tap(find.text('Выбрать картинку'));
+      await tester.tap(find.text('Новая картинка'));
       await tester.pumpAndSettle();
       await _scrollTop(tester);
       expect(find.byKey(const ValueKey('duplicates-warning')), findsNothing);
@@ -396,12 +396,99 @@ void main() {
       expect(look.iconImage(faceTime), isA<AssetImage>());
     });
 
+    testWidgets('подпись меняется у самой иконки: копии нет, повтор остаётся повтором', (tester) async {
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
+      final faceTime = kPage1Icons[0];
+      // Перевели подпись стандартной иконки.
+      await _tapTile(tester, faceTime);
+      await tester.tap(find.text('Изменить подпись'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('icon-label-field')), 'Видеозвонок');
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
+      final tile = find.byKey(ValueKey('icon-tile-${faceTime.id}'));
+      expect(find.descendant(of: tile, matching: find.text('Видеозвонок')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('своя подпись')), findsOneWidget);
+
+      // Тот же FaceTime добавили на 3-й экран — это повтор, хоть и с другой подписью.
+      await _scrollTop(tester);
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-add')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(ValueKey('std-icon-${faceTime.id}')), 150,
+          scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.byKey(ValueKey('std-icon-${faceTime.id}')));
+      await tester.pumpAndSettle();
+      await _tapTile(tester, faceTime, key: 'icon-tile-p3-1');
+      await tester.tap(find.text('Изменить подпись'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('icon-label-field')), 'Звонок');
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
+      await _scrollTop(tester);
+      expect(find.byKey(const ValueKey('duplicates-warning')), findsOneWidget);
+
+      // Убрали повтор и сохранили: копий нет, подпись — у стандартной иконки.
+      await _tapTile(tester, faceTime, key: 'icon-tile-p3-1');
+      await tester.tap(find.text('Убрать с экрана'));
+      await tester.pumpAndSettle();
+      await save(tester);
+      final look = AppearanceStore.instance.value;
+      expect(look.userIcons, isEmpty);
+      expect(look.iconLabels, {faceTime.id: 'Звонок'});
+      expect(look.placed(faceTime), faceTime);
+    });
+
+    testWidgets('«Добавить иконку» на 3-м экране: загрузить новую', (tester) async {
+      final picker = _FakePicker(kTestPng);
+      await _pumpScreen(tester, IconsEditorScreen(pickImage: picker.call));
+      await tester.tap(find.text('Экран 3'));
+      await tester.pumpAndSettle();
+
+      Future<void> addNew(String label) async {
+        await tester.tap(find.byKey(const ValueKey('preview-add')));
+        await tester.pumpAndSettle();
+        expect(find.text('или выберите готовую:'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('new-icon')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const ValueKey('icon-label-field')), label);
+        await tester.tap(find.text('Готово'));
+        await tester.pumpAndSettle();
+      }
+
+      await addNew('Банк');
+      expect(picker.calls, [PickPurpose.icon]);
+      expect(find.text('Банк'), findsWidgets);
+      expect(find.text('моя иконка'), findsOneWidget);
+
+      // Та же картинка второй раз — повтор (подпись другая, но это не важно).
+      await addNew('Банк 2');
+      await _scrollTop(tester);
+      expect(find.byKey(const ValueKey('duplicates-warning')), findsOneWidget);
+
+      // У второй — другая картинка: повтора нет.
+      picker.bytes = kTestPng2;
+      await _tapTile(tester, kPage3Icons.first, key: 'icon-tile-p3-2');
+      await tester.tap(find.text('Заменить картинку'));
+      await tester.pumpAndSettle();
+      await _scrollTop(tester);
+      expect(find.byKey(const ValueKey('duplicates-warning')), findsNothing);
+
+      await save(tester);
+      final look = AppearanceStore.instance.value;
+      expect(look.userIcons.values, ['', '']);
+      expect([for (final i in look.page3Icons) look.iconLabel(i)], ['Нотатки', 'Банк', 'Банк 2']);
+      expect(look.iconImages[look.page3Icons[2].id], kTestPng2);
+    });
+
     testWidgets('«Нотатки»: подпись менять можно, картинку — нет', (tester) async {
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       await tester.tap(find.text('Экран 3'));
       await tester.pumpAndSettle();
       await _tapTile(tester, kPage3Icons.first, key: 'icon-tile-p3-0');
-      expect(find.text('Выбрать картинку'), findsNothing);
+      expect(find.text('Новая картинка'), findsNothing);
+      expect(find.text('Заменить картинку'), findsNothing);
       await tester.tap(find.text('Изменить подпись'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('icon-label-field')), 'Заметки');
@@ -438,7 +525,7 @@ void main() {
     testWidgets('«Нотатки» нельзя поставить на 1-й экран', (tester) async {
       await _pumpScreen(tester, IconsEditorScreen(pickImage: _FakePicker(kTestPng).call));
       await _tapTile(tester, reminders);
-      await tester.tap(find.text('Выбрать из стандартных'));
+      await tester.tap(find.text('Выбрать из готовых'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.byKey(const ValueKey('std-icon-$kNotesIconId')), 150,
           scrollable: find.byType(Scrollable).last);

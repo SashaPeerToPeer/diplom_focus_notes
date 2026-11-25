@@ -147,6 +147,33 @@ void main() {
     });
   });
 
+  test('мои иконки без своей картинки (прошлая версия) снова становятся стандартными', () async {
+    final faceTime = kPage1Icons[0];
+    SharedPreferences.setMockInitialValues({
+      'appearance_user_icons': '{"u_a":"${faceTime.id}","u_b":""}',
+      'appearance_icon_labels': '{"u_a":"Видео"}',
+      'appearance_slots': '{"${faceTime.id}":"u_a"}',
+      'appearance_page3': '["$kNotesIconId","u_b"]',
+    });
+    await AppearanceStore.instance.load();
+    final look = AppearanceStore.instance.value;
+    expect(look.userIcons, isEmpty);
+    expect(look.placed(faceTime), faceTime);
+    expect(look.iconLabel(faceTime), 'Видео');
+    expect(look.page3, isNull, reason: 'пустая моя иконка без картинки убирается');
+  });
+
+  test('повтор — это одинаковая картинка, подпись не важна', () {
+    final look = AppearanceData(
+      userIcons: const {'u_1': '', 'u_2': ''},
+      iconImages: {'u_1': kTestPng, 'u_2': kTestPng},
+      iconLabels: const {'u_1': 'А', 'u_2': 'Б', 'p1_facetime': 'Видео'},
+    ).copyWith(page3: [kNotesIconId, 'u_1', 'u_2']);
+    expect(look.duplicates().values.single, ['Экран 3', 'Экран 3']);
+    final other = look.copyWith(iconImages: {'u_1': kTestPng, 'u_2': kTestPng2});
+    expect(other.duplicates(), isEmpty);
+  });
+
   group('третий экран', () {
     final safari = kDockIcons[1];
     final camera = kDockIcons[3];
