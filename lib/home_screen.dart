@@ -363,18 +363,26 @@ abstract class BasePage extends StatelessWidget {
             ),
           );
 
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        wrapIcon(context, cell, withBadge(icon, look.badgeFor(item), m), iconKey, m.iconSize),
+        SizedBox(height: m.labelGap),
+        _HomeLabel(look.iconLabel(item), m),
+      ],
+    );
     return Positioned(
       left: m.columnCenter(cell % 4) - m.labelWidth / 2,
       top: m.rowTop(cell ~/ 4),
       width: m.labelWidth,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          wrapIcon(context, cell, withBadge(icon, look.badgeFor(iconAt(cell)), m), iconKey, m.iconSize),
-          SizedBox(height: m.labelGap),
-          _HomeLabel(look.iconLabel(iconAt(cell)), m),
-        ],
-      ),
+      // Пока папка открыта, её значок с подписью и бейджем скрыт (как в iOS).
+      child: look.isFolder(item)
+          ? ValueListenableBuilder<String?>(
+              valueListenable: openFolderId,
+              builder: (_, open, child) => Opacity(opacity: open == item.id ? 0 : 1, child: child),
+              child: column,
+            )
+          : column,
     );
   }
 }
