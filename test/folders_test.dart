@@ -202,4 +202,50 @@ void main() {
       expect(folder.icons, ['dock_camera']);
     });
   });
+
+  group('Liquid Glass', () {
+    test('закрытие — интервалы §7.2a (линейно 200 мс, кривые внутри интервалов)', () {
+      ({double contentP, double glassP, double glass, double bg, double title}) at(int ms) =>
+          folderCloseFrameForTest(ms / 1000);
+      // Иконки 20–110 мс, стекло 25–120 мс, гаснет 105–140, заголовок 30–130, фон 70–170.
+      expect(at(20).contentP, 1);
+      expect(at(110).contentP, 0);
+      expect(at(25).glassP, 1);
+      expect(at(120).glassP, 0);
+      expect(at(105).glass, 1);
+      expect(at(140).glass, 0);
+      expect(at(30).title, 1);
+      expect(at(130).title, 0);
+      expect(at(70).bg, 1);
+      expect(at(170).bg, 0);
+      // Контрольные точки (по формулам спецификации).
+      expect(at(33).contentP, closeTo(0.97, 0.01));
+      expect(at(67).contentP, closeTo(0.53, 0.01));
+      expect(at(67).glassP, closeTo(0.66, 0.01));
+      expect(at(100).bg, closeTo(0.80, 0.01));
+      expect(at(133).bg, closeTo(0.29, 0.01));
+    });
+
+    test('геометрия: 390×844 — снятый класс, остальные — приблизительно', () {
+      expect(HomeMetrics(const Size(390, 844), EdgeInsets.zero).measured, isTrue);
+      expect(HomeMetrics(const Size(414, 896), EdgeInsets.zero).measured, isFalse);
+      final m = HomeMetrics(const Size(390, 844), EdgeInsets.zero);
+      expect(m.folderPanelSize, const Size(296.67, 346));
+      expect(m.folderFirstIcon, const Offset(26.33, 26));
+    });
+
+    test('преломление значка: на кромке сдвиг S, глубже зоны D — ноль', () {
+      const size = Size(63.33, 63.33);
+      final shifts = refractionShiftsForTest(size, 14.25 * 0.8, 26, 15);
+      final edgeMid = shifts.firstWhere((p) => p.at.dx == 0 && (p.at.dy - size.height / 2).abs() < 0.01);
+      expect(edgeMid.shift, closeTo(26, 0.01));
+      final center = shifts.firstWhere((p) => (p.at - size.center(Offset.zero)).distance < 0.01);
+      expect(center.shift, 0);
+      // На глубине половины зоны — четверть сдвига: S·(1 − 0,5)².
+      final half = shifts.where((p) => (p.at.dy - size.height / 2).abs() < 0.01 && p.at.dx > 0 && p.at.dx < 15);
+      for (final p in half) {
+        expect(p.shift, closeTo(26 * (1 - p.at.dx / 15) * (1 - p.at.dx / 15), 0.05));
+      }
+    });
+  });
 }

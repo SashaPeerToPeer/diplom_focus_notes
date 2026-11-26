@@ -50,10 +50,17 @@ class _MyPageViewState extends State<MyPageView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _precacheImages());
+    // Значки сдвинулись — стекло папок берёт фон под новым местом.
+    _pageController.addListener(_bumpGlass);
+    launchBackdrop.addListener(_bumpGlass);
   }
+
+  void _bumpGlass() => glassRepaint.value++;
 
   @override
   void dispose() {
+    _pageController.removeListener(_bumpGlass);
+    launchBackdrop.removeListener(_bumpGlass);
     _pageController.dispose();
     super.dispose();
   }
@@ -113,7 +120,10 @@ class _MyPageViewState extends State<MyPageView> {
       // экран перерисовывается сразу после сохранения.
       child: ValueListenableBuilder<AppearanceData>(
         valueListenable: AppearanceStore.instance,
-        builder: (context, look, _) => CupertinoPageScaffold(
+        builder: (context, look, _) {
+        // Размытые обои для стекла значков папок (под этот экран и обои).
+        GlassWallpaper.instance.ensure(look.wallpaperImage, MediaQuery.sizeOf(context), createLocalImageConfiguration(context));
+        return CupertinoPageScaffold(
         // Пока над экраном открывается приложение, он отдаляется,
         // размывается и темнеет — см. LaunchBackdrop.
         child: LaunchBackdropView(
@@ -151,9 +161,89 @@ class _MyPageViewState extends State<MyPageView> {
             ],
           ),
         ),
-      ),
+      );
+        },
       ),
     );
+  }
+}
+
+/// Геометрия главного экрана и папки, снятая с реального iPhone этого
+/// класса экрана (§15 LIQUID_GLASS_SPEC). iOS раскладывает каждый класс
+/// по-своему, поэтому точные значения хранятся таблицей, а не
+/// получаются умножением. Пока снят только 390×844 (iPhone 14); для
+/// остальных размеров берётся ближайший снятый класс и пересчитывается —
+/// это приблизительно, точные значения добавятся по скриншотам с таких
+/// телефонов (домашний экран и открытая папка).
+@immutable
+class ScreenClassGeometry {
+  const ScreenClassGeometry({
+    required this.size,
+    required this.iconSize,
+    required this.columnPitch,
+    required this.rowPitch,
+    required this.firstRowOffset,
+    required this.labelSize,
+    required this.labelGap,
+    required this.dockSide,
+    required this.dockBottom,
+    required this.dockHeight,
+    required this.dockRadius,
+    required this.folderPanel,
+    required this.folderFirstIcon,
+    required this.folderPitch,
+  });
+
+  final Size size;
+  final double iconSize;
+  final double columnPitch;
+  final double rowPitch;
+
+  /// Верх первого ряда иконок ниже строки состояния.
+  final double firstRowOffset;
+  final double labelSize;
+  final double labelGap;
+  final double dockSide;
+  final double dockBottom;
+  final double dockHeight;
+  final double dockRadius;
+  final Size folderPanel;
+  final Offset folderFirstIcon;
+  final Offset folderPitch;
+
+  /// Снятые классы экранов.
+  static const List<ScreenClassGeometry> measured = [
+    // iPhone 14 / 13 / 12: снимки экрана владельца.
+    ScreenClassGeometry(
+      size: Size(390, 844),
+      iconSize: 63.35,
+      columnPitch: 89.97,
+      rowPitch: 97.66,
+      firstRowOffset: 21.6,
+      labelSize: 13,
+      labelGap: 5.1,
+      dockSide: 12.5,
+      dockBottom: 12.5,
+      dockHeight: 95.7,
+      dockRadius: 32,
+      folderPanel: Size(296.67, 346),
+      folderFirstIcon: Offset(26.33, 26),
+      folderPitch: Offset(89.7, 101.7),
+    ),
+  ];
+
+  /// Ближайший снятый класс к экрану [screen] (по ширине, потом высоте).
+  static ScreenClassGeometry nearest(Size screen) {
+    var best = measured.first;
+    var bestScore = double.infinity;
+    for (final g in measured) {
+      final score = (g.size.width - screen.width).abs() * 10 + (g.size.height - screen.height).abs();
+      if (score < bestScore) {
+        best = g;
+        bestScore = score;
+      }
+    }
+    return best;
   }
 }
 
@@ -176,23 +266,40 @@ class HomeMetrics {
       : width = screen.width,
         height = screen.height {
     contentWidth = math.min(width, maxContentWidth);
-    final cs = contentWidth / 390;
-    final sy = height / 844;
+    final g = geometry = ScreenClassGeometry.nearest(Size(contentWidth, height));
+    measured = (g.size.width - width).abs() <= 1 && (g.size.height - height).abs() <= 1;
+    final cs = contentWidth / g.size.width;
+    final sy = height / g.size.height;
     final fit = math.min(cs, sy * 1.08);
     // Больше эталона иконки растут едва заметно (414 pt → 63,6).
     scale = fit <= 1 ? fit : 1 + (fit - 1) * 0.06;
-    iconSize = 63.35 * scale;
-    labelSize = math.max(11.0, 13 * scale * labelFontFactor);
-    labelGap = 5.1 * scale;
+    iconSize = g.iconSize * scale;
+    labelSize = math.max(11.0, g.labelSize * scale * labelFontFactor);
+    labelGap = g.labelGap * scale;
     labelHeight = labelSize * 1.25;
-    columnPitch = 89.97 * cs;
-    firstRowTop = padding.top + 21.6 * sy;
-    rowPitch = math.max(97.66 * sy, iconSize + labelGap + labelHeight + 5 * scale);
-    dockSide = (width - contentWidth) / 2 + 12.5 * cs;
-    dockBottom = 12.5 * sy;
-    dockHeight = iconSize + 32.35 * scale;
-    dockRadius = 32 * scale;
+    columnPitch = g.columnPitch * cs;
+    firstRowTop = padding.top + g.firstRowOffset * sy;
+    rowPitch = math.max(g.rowPitch * sy, iconSize + labelGap + labelHeight + 5 * scale);
+    dockSide = (width - contentWidth) / 2 + g.dockSide * cs;
+    dockBottom = g.dockBottom * sy;
+    dockHeight = iconSize + (g.dockHeight - g.iconSize) * scale;
+    dockRadius = g.dockRadius * scale;
+    folderPanelSize = Size(g.folderPanel.width * cs, g.folderPanel.height * scale);
+    folderFirstIcon = Offset(g.folderFirstIcon.dx * cs, g.folderFirstIcon.dy * scale);
+    folderPitch = Offset(g.folderPitch.dx * cs, g.folderPitch.dy * scale);
   }
+
+  /// Класс экрана, от которого взята геометрия.
+  late final ScreenClassGeometry geometry;
+
+  /// Геометрия снята именно с телефона этого размера (иначе — пересчёт от
+  /// ближайшего снятого класса, приблизительно).
+  late final bool measured;
+
+  /// Открытая папка: размер панели, первая иконка от края панели, шаг сетки.
+  late final Size folderPanelSize;
+  late final Offset folderFirstIcon;
+  late final Offset folderPitch;
 
   static const double maxContentWidth = 600;
 
@@ -350,7 +457,7 @@ abstract class BasePage extends StatelessWidget {
         ? GestureDetector(
             key: iconKey,
             onTap: () => openFolder(context, iconKey: iconKey, folder: item),
-            child: FolderIcon(look: look, folder: item, size: m.iconSize, radius: m.iconRadius),
+            child: FolderIcon(look: look, folder: item, size: m.iconSize, radius: m.iconRadius, refract: true),
           )
         : ClipRRect(
             key: iconKey,

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart' show PipelineOwner;
 
 import 'appearance.dart';
 import 'home_defaults.dart';
@@ -23,9 +24,20 @@ import 'home_screen.dart' show HomeMetrics, withBadge;
 ///   стекло отстаёт от содержимого;
 /// - пока папка открыта, её значок на экране скрыт.
 ///
-/// Преломление на кромке (§2 спецификации) требует фрагментного шейдера —
-/// он работает только с Impeller на телефоне, в браузере не поддерживается;
-/// здесь его нет.
+/// Закрытая папка на экране (§14) — свой, более прозрачный материал:
+/// обои σ 3,5 + матрица [_folderIconGlass] (насыщенность ×1,43, +27),
+/// светлая кромка ≈1 pt сверху и снизу и преломление S 26 / D 15 по
+/// формуле S·(1 − d/D)². Под значком только обои — поэтому преломление
+/// сделано без шейдера: размытые обои ([GlassWallpaper]) рисуются через
+/// деформированную сетку ([_RefractedGlass]), пересчитанную каждый кадр по
+/// текущему положению значка на экране. Работает и в браузере, и на
+/// телефоне; при листании обои стоят, а «стекло» едет по ним.
+///
+/// Материалы, кромка и анимации в pt и не масштабируются с экраном;
+/// преломление масштабируется только с размером самого элемента (§15).
+///
+/// Преломление на кромке открытой панели (§2) — под ней весь размытый
+/// экран, это только шейдер на Impeller; здесь его пока нет.
 
 // ── материалы (§1.1) ──
 
@@ -52,14 +64,21 @@ const List<double> _folderGlass = [
   0, 0, 0, 1, 0, //
 ];
 
-/// Закрытая папка на экране: тот же материал, но слабее — по записи
-/// (+≈21 над обоями: 30 → 51).
+/// Закрытая папка на экране (§14): после размытия обоев σ 3,5.
 const List<double> _folderIconGlass = [
-  1.1004, -0.0967, -0.0098, 0, 20, //
-  -0.0287, 1.0325, -0.0098, 0, 20, //
-  -0.0287, -0.0967, 1.1194, 0, 20, //
+  1.1378, -0.2614, -0.0264, 0, 26.8, //
+  -0.0777, 0.9541, -0.0264, 0, 26.8, //
+  -0.0777, -0.2614, 1.1891, 0, 26.8, //
   0, 0, 0, 1, 0, //
 ];
+
+/// Размытие обоев под значком папки, pt (§14).
+const double _folderIconSigma = 3.5;
+
+/// Преломление значка папки при размере 63,33 pt (§14): макс. сдвиг и
+/// ширина зоны у кромки.
+const double _folderIconRefractS = 26;
+const double _folderIconRefractD = 15;
 
 List<double> _lerpMatrix(List<double> to, double t) =>
     [for (var i = 0; i < 20; i++) _identity[i] + (to[i] - _identity[i]) * t];
@@ -73,6 +92,69 @@ ui.ImageFilter _material(double sigma, List<double> matrix) => ui.ImageFilter.co
 
 /// Какая папка сейчас открыта (её значок на экране прячется).
 final ValueNotifier<String?> openFolderId = ValueNotifier<String?>(null);
+
+/// Сигнал «значки сдвинулись» (листание страниц, отдаление экрана при
+/// запуске) — стекло значков папок перерисовывает фон под новым местом.
+final ValueNotifier<int> glassRepaint = ValueNotifier<int>(0);
+
+/// Размытые обои (σ 3,5) картинкой размером с экран — фон для стекла
+/// значков папок. Обои на главном экране растянуты на весь экран (cover)
+/// и не двигаются, поэтому точка экрана = точка этой картинки.
+class GlassWallpaper {
+  GlassWallpaper._();
+
+  static final GlassWallpaper instance = GlassWallpaper._();
+
+  /// Готовая картинка (null — ещё не готова; тогда значок без преломления).
+  final ValueNotifier<ui.Image?> image = ValueNotifier<ui.Image?>(null);
+
+  ImageProvider? _provider;
+  Size? _size;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  /// Подготовить картинку под эти обои и размер экрана (повторный вызов с
+  /// теми же значениями ничего не делает).
+  void ensure(ImageProvider provider, Size size, ImageConfiguration configuration) {
+    if (provider == _provider && size == _size) return;
+    _provider = provider;
+    _size = size;
+    image.value = null;
+    if (_listener != null) _stream?.removeListener(_listener!);
+    if (size.isEmpty) return;
+    final listener = ImageStreamListener(
+      (info, _) => _render(info.image, provider, size),
+      onError: (error, stack) {},
+    );
+    _stream = provider.resolve(configuration)..addListener(listener);
+    _listener = listener;
+  }
+
+  Future<void> _render(ui.Image source, ImageProvider provider, Size size) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final rect = Offset.zero & size;
+    canvas.saveLayer(
+      rect,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: _folderIconSigma,
+          sigmaY: _folderIconSigma,
+          tileMode: TileMode.clamp,
+        ),
+    );
+    paintImage(canvas: canvas, rect: rect, image: source, fit: BoxFit.cover, filterQuality: FilterQuality.medium);
+    canvas.restore();
+    final picture = recorder.endRecording();
+    final result = await picture.toImage(size.width.ceil(), size.height.ceil());
+    picture.dispose();
+    if (provider == _provider && size == _size) {
+      image.value = result;
+    } else {
+      result.dispose();
+    }
+  }
+}
 
 /// Картинка иконки или значок папки — для всех мест, где рисуются иконки.
 Widget iconOrFolder(AppearanceData look, HomeIcon icon, double size, {double? radius, bool blur = true}) {
@@ -100,6 +182,7 @@ class FolderIcon extends StatelessWidget {
     required this.size,
     required this.radius,
     this.blur = true,
+    this.refract = false,
   });
 
   final AppearanceData look;
@@ -107,15 +190,21 @@ class FolderIcon extends StatelessWidget {
   final double size;
   final double radius;
 
-  /// Размывать то, что под папкой (на главном экране). В списках настроек
-  /// на светлом фоне — просто полупрозрачный серый квадрат.
+  /// Размывать то, что под папкой (на главном экране и в превью). В
+  /// списках настроек на светлом фоне — просто полупрозрачный серый
+  /// квадрат.
   final bool blur;
+
+  /// Стекло с преломлением по обоям (только на главном экране; в превью
+  /// настроек экран уменьшен — там обычное размытие).
+  final bool refract;
 
   @override
   Widget build(BuildContext context) {
     final g = _miniGrid(size);
     final icons = look.folderIcons(folder).take(kMaxIconsPerFolder).toList();
     final shape = BorderRadius.circular(radius);
+    final k = size / 63.33; // преломление — по размеру значка, не экрана
 
     return SizedBox(
       width: size,
@@ -125,14 +214,25 @@ class FolderIcon extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: blur
-                  ? BackdropFilter(
-                      filter: _material(10 * size / 63.33, _folderIconGlass),
-                      child: const SizedBox.expand(),
-                    )
-                  : const ColoredBox(color: Color(0x6E8E8E93)),
+              child: !blur
+                  ? const ColoredBox(color: Color(0x6E8E8E93))
+                  : ValueListenableBuilder<ui.Image?>(
+                      valueListenable: GlassWallpaper.instance.image,
+                      builder: (context, wallpaper, _) => refract && wallpaper != null
+                          ? _RefractedGlass(
+                              image: wallpaper,
+                              radius: radius,
+                              shift: _folderIconRefractS * k,
+                              depth: _folderIconRefractD * k,
+                              matrix: _folderIconGlass,
+                            )
+                          : BackdropFilter(
+                              filter: _material(_folderIconSigma, _folderIconGlass),
+                              child: const SizedBox.expand(),
+                            ),
+                    ),
             ),
-            if (blur) Positioned.fill(child: CustomPaint(painter: _RimPainter(radius: radius, strength: 0.7))),
+            if (blur) Positioned.fill(child: CustomPaint(painter: _IconRimPainter(radius: radius))),
             for (var i = 0; i < icons.length; i++)
               Positioned(
                 left: g.padX + (i % 3) * g.pitch,
@@ -149,14 +249,191 @@ class FolderIcon extends StatelessWidget {
   }
 }
 
+/// Стекло значка папки с преломлением (§14): размытые обои под значком,
+/// взятые по его ТЕКУЩЕМУ месту на экране, рисуются через сетку, у
+/// кромки сдвинутую внутрь на S·(1 − d/D)², затем цветовая матрица.
+class _RefractedGlass extends LeafRenderObjectWidget {
+  const _RefractedGlass({
+    required this.image,
+    required this.radius,
+    required this.shift,
+    required this.depth,
+    required this.matrix,
+  });
+
+  final ui.Image image;
+  final double radius;
+  final double shift;
+  final double depth;
+  final List<double> matrix;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRefractedGlass(this);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderRefractedGlass renderObject) => renderObject.config = this;
+}
+
+class _RenderRefractedGlass extends RenderBox {
+  _RenderRefractedGlass(this._config);
+
+  _RefractedGlass _config;
+  set config(_RefractedGlass value) {
+    _config = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    glassRepaint.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    glassRepaint.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (size.isEmpty) return;
+    final c = _config;
+    // Где значок на экране сейчас (с учётом листания и отдаления).
+    final origin = localToGlobal(Offset.zero);
+    final corner = localToGlobal(Offset(size.width, size.height));
+    final sx = (corner.dx - origin.dx) / size.width;
+    final sy = (corner.dy - origin.dy) / size.height;
+
+    final mesh = _refractionMesh(size, c.radius * 0.8, c.shift, c.depth);
+    final positions = <Offset>[for (final p in mesh.local) offset + p];
+    final texture = <Offset>[for (final p in mesh.sample) Offset(origin.dx + p.dx * sx, origin.dy + p.dy * sy)];
+
+    final canvas = context.canvas;
+    canvas.saveLayer(offset & size, Paint()..colorFilter = ColorFilter.matrix(c.matrix));
+    canvas.drawVertices(
+      ui.Vertices(ui.VertexMode.triangles, positions, textureCoordinates: texture, indices: mesh.indices),
+      BlendMode.srcOver,
+      Paint()
+        ..shader = ImageShader(c.image, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage,
+            filterQuality: FilterQuality.low),
+    );
+    canvas.restore();
+  }
+}
+
+/// Сетка преломления для прямоугольника [size] со скруглением [r]:
+/// узлы гуще у кромки; для каждого узла — куда смотреть на фон (внутрь
+/// вдоль нормали на S·(1 − d/D)², d — глубина от края).
+({List<Offset> local, List<Offset> sample, List<int> indices}) _refractionMesh(
+    Size size, double r, double shift, double depth) {
+  List<double> ladder(double len) {
+    final steps = [0.0, 0.06, 0.13, 0.22, 0.33, 0.47, 0.63, 0.8, 1.0];
+    final edge = math.min(depth, len / 2);
+    final values = <double>{
+      for (final t in steps) t * edge,
+      for (final t in steps) len - t * edge,
+      len / 2,
+    }.toList()
+      ..sort();
+    return values;
+  }
+
+  final xs = ladder(size.width);
+  final ys = ladder(size.height);
+  final half = Offset(size.width / 2, size.height / 2);
+  final r0 = math.min(r, math.min(half.dx, half.dy));
+
+  double sd(Offset c) {
+    final qx = c.dx.abs() - half.dx + r0;
+    final qy = c.dy.abs() - half.dy + r0;
+    final outside = Offset(math.max(qx, 0), math.max(qy, 0)).distance;
+    return outside + math.min(math.max(qx, qy), 0) - r0;
+  }
+
+  final local = <Offset>[];
+  final sample = <Offset>[];
+  for (final y in ys) {
+    for (final x in xs) {
+      final p = Offset(x, y);
+      final c = p - half;
+      final d = -sd(c);
+      var q = p;
+      if (d < depth) {
+        const e = 0.5;
+        final n = Offset(sd(c + const Offset(e, 0)) - sd(c - const Offset(e, 0)),
+            sd(c + const Offset(0, e)) - sd(c - const Offset(0, e)));
+        final len = n.distance;
+        if (len > 0) {
+          final m = math.pow(1 - math.max(d, 0) / depth, 2).toDouble();
+          q = p - n / len * shift * m;
+        }
+      }
+      local.add(p);
+      sample.add(q);
+    }
+  }
+  final cols = xs.length;
+  final indices = <int>[];
+  for (var j = 0; j < ys.length - 1; j++) {
+    for (var i = 0; i < cols - 1; i++) {
+      final a = j * cols + i, b = a + 1, c = a + cols, d = c + 1;
+      indices.addAll([a, b, c, b, d, c]);
+    }
+  }
+  return (local: local, sample: sample, indices: indices);
+}
+
+/// Для тестов: сдвиг выборки в узлах сетки преломления.
+@visibleForTesting
+List<({Offset at, double shift})> refractionShiftsForTest(Size size, double r, double shift, double depth) {
+  final mesh = _refractionMesh(size, r, shift, depth);
+  return [for (var i = 0; i < mesh.local.length; i++) (at: mesh.local[i], shift: (mesh.sample[i] - mesh.local[i]).distance)];
+}
+
+/// Кромка значка папки (§14): светлая линия ≈1 pt сверху и снизу (пик
+/// +30…35 над серединой), к середине боков сходит на нет; тёмной боковой
+/// линии почти нет.
+class _IconRimPainter extends CustomPainter {
+  const _IconRimPainter({required this.radius});
+
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = ui.RSuperellipse.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    canvas.drawPath(
+      Path()..addRSuperellipse(shape.deflate(0.5)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          Offset(0, size.height),
+          const [Color(0x47FFFFFF), Color(0x14FFFFFF), Color(0x00FFFFFF), Color(0x00FFFFFF), Color(0x14FFFFFF), Color(0x40FFFFFF)],
+          const [0, 0.18, 0.4, 0.6, 0.82, 1],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_IconRimPainter old) => old.radius != radius;
+}
+
 /// Кромка стекла в тёмной теме (§3): сверху и снизу светлая линия,
 /// огибающая углы и сходящая на нет к середине боков; по бокам тёмная
 /// волосяная; внутреннее свечение сверху и снизу.
 class _RimPainter extends CustomPainter {
-  const _RimPainter({required this.radius, this.strength = 1});
+  const _RimPainter({required this.radius});
 
   final double radius;
-  final double strength;
+  static const double strength = 1;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -212,7 +489,7 @@ class _RimPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RimPainter old) => old.radius != radius || old.strength != strength;
+  bool shouldRepaint(_RimPainter old) => old.radius != radius;
 }
 
 /// Открыть папку: панель вырастает из значка (его положение — по [iconKey]).
@@ -224,7 +501,9 @@ Future<void> openFolder(BuildContext context, {required GlobalKey iconKey, requi
 
 /// Длительность открытия: пружина ω = 20 доходит до ~1,0 к 0,43 с.
 const Duration _openDuration = Duration(milliseconds: 450);
-const Duration _closeDuration = Duration(milliseconds: 170);
+/// Закрытие (§7.2a): линейный контроллер на 200 мс, кривые — только
+/// внутри интервалов (см. [_closeFrame]).
+const Duration _closeDuration = Duration(milliseconds: 200);
 
 class FolderRoute extends PageRouteBuilder<void> {
   FolderRoute({required this.folder, required this.from})
@@ -290,7 +569,13 @@ _FolderFrame _openFrame(double t) {
 const Cubic _closeEase = Cubic(0.5, 0, 0.6, 1);
 const Cubic _closeBgEase = Cubic(0.4, 0, 0.6, 1);
 
-/// Закрытие (§7.2): t — секунды от начала закрытия.
+/// Закрытие (§7.2a): t — секунды от нажатия по фону. Иконки внутри
+/// 20–110 мс, стекло 25–120 мс (гаснет 105–140), заголовок гаснет
+/// 30–130, размытие фона уходит 70–170 мс радиусом.
+@visibleForTesting
+({double contentP, double glassP, double glass, double bg, double title}) folderCloseFrameForTest(double t) =>
+    _closeFrame(t);
+
 _FolderFrame _closeFrame(double t) {
   double e(double x) => _closeEase.transform(x.clamp(0.0, 1.0));
   return (
@@ -305,10 +590,15 @@ _FolderFrame _closeFrame(double t) {
 /// Геометрия открытой папки на экране (§5, при 390×844 — панель
 /// 46,67 / 249 / 296,67×346, по центру).
 ({Rect panel, double scale}) folderPanelGeometry(Size screen, HomeMetrics m) {
-  final cs = math.min(screen.width, HomeMetrics.maxContentWidth) / 390;
-  final w = 296.67 * cs;
-  final h = 346 * m.scale;
-  return (panel: Rect.fromCenter(center: Offset(screen.width / 2, screen.height / 2), width: w, height: h), scale: cs);
+  final cs = m.contentWidth / m.geometry.size.width;
+  return (
+    panel: Rect.fromCenter(
+      center: Offset(screen.width / 2, screen.height / 2),
+      width: m.folderPanelSize.width,
+      height: m.folderPanelSize.height,
+    ),
+    scale: cs,
+  );
 }
 
 class _OpenFolder extends StatelessWidget {
@@ -329,8 +619,8 @@ class _OpenFolder extends StatelessWidget {
     final start = from ?? Rect.fromCenter(center: to.center, width: m.iconSize, height: m.iconSize);
     final mini = _miniGrid(start.width);
 
-    // Первая иконка панели: +26,33 / +26 от края панели (§5).
-    final firstIcon = Offset(26.33 * geo.scale, 26 * s);
+    // Первая иконка панели: +26,33 / +26 от края панели (§5, по классу экрана).
+    final firstIcon = m.folderFirstIcon;
     final minScale = mini.mini / m.iconSize; // ≈ 0,2105
 
     return AnimatedBuilder(
@@ -454,9 +744,8 @@ class _FolderPanelContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = first.dx / 26.33;
-    final pitchX = 89.7 * cs;
-    final pitchY = 101.7 * m.scale;
+    final pitchX = m.folderPitch.dx;
+    final pitchY = m.folderPitch.dy;
     final icons = look.folderIcons(folder);
     final labelW = pitchX - 2;
     return Stack(
