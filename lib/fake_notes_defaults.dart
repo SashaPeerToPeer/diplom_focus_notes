@@ -51,7 +51,7 @@ class FakeNoteSettings {
     return 'Без названия';
   }
 
-  String get _subtitleText {
+  String get previewText {
     final t = title.trim();
     if (t.isNotEmpty) {
       final first = list.isNotEmpty ? list.first.trim() : '';
@@ -73,7 +73,7 @@ class FakeNoteSettings {
 
   /// subtitle всегда: "dd.mm.yy текст"
   /// Между датой и текстом — увеличенный промежуток, как в iOS.
-  String get displaySubtitle => '$displayDateToken  $_subtitleText';
+  String get displaySubtitle => '$displayDateToken  $previewText';
 
   // ───────────────
   // Persist (простая строковая сериализация)
