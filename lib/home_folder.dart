@@ -119,7 +119,13 @@ class GlassWallpaper {
     if (provider == _provider && size == _size) return;
     _provider = provider;
     _size = size;
-    image.value = null;
+    // Вызывается из build — уведомлять слушателей можно только после кадра.
+    final old = image.value;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (image.value == old) image.value = null;
+      });
+    }
     if (_listener != null) _stream?.removeListener(_listener!);
     if (size.isEmpty) return;
     final listener = ImageStreamListener(

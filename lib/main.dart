@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -72,6 +73,9 @@ class MyApp extends StatelessWidget {
           ),
         ),
         child: CupertinoApp(
+          // Списки листаются перетаскиванием и мышью/тачпадом — для проверки
+          // в браузере; на телефоне пальцем листается и без этого.
+          scrollBehavior: _DragAnyDeviceScrollBehavior(),
           theme: CupertinoThemeData(
             primaryColor: CupertinoColors.systemBlue,
             scaffoldBackgroundColor: CupertinoColors.systemBackground,
@@ -81,4 +85,13 @@ class MyApp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Как обычная прокрутка Cupertino, но списки можно тянуть и мышью/тачпадом
+/// (в браузере); на телефоне пальцем — как всегда.
+class _DragAnyDeviceScrollBehavior extends CupertinoScrollBehavior {
+  const _DragAnyDeviceScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => PointerDeviceKind.values.toSet();
 }
