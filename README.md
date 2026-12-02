@@ -1,16 +1,9 @@
-# untitled1
+# diplom_focus_notes
 
-A new Flutter project.
+Приложение для фокуса в духе DFB: имитация разблокированного iPhone (iOS 26/27, Liquid Glass). Фокусник незаметно вводит названное зрителем число свайпами по иконкам и открывает «Заметки», где под этим номером уже стоит предсказанный предмет.
 
-## Getting Started
+- Flutter 3.41.1 (SDK не обновлять, пакеты не добавлять).
+- Запуск в браузере: `flutter run -d web-server --web-port 8099 --web-hostname localhost` → http://localhost:8099
+- Тесты: `flutter test`
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Подробности для разработчиков и ИИ-агентов — в [CLAUDE.md](CLAUDE.md). Спецификации и замеры — в [docs/](docs/), отчёты сверки с видео — в [design_reports/](design_reports/).

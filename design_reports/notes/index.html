@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заметки — было и стало</title>
+<style>
+  :root { color-scheme: light dark; --muted: #6b6b70; --line: #d9d9de; --accent: #c99a00; }
+  body { font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; max-width: 980px; padding: 24px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 32px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  figure { margin: 0; }
+  figure img { width: 100%; max-width: 390px; border: 1px solid var(--line); border-radius: 18px; display: block; }
+  figcaption { font-weight: 600; margin: 0 0 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  ul { padding-left: 20px; }
+  .note { color: var(--muted); font-size: 14px; }
+  @media (max-width: 700px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>Экран «Заметки»: было и стало</h1>
+<p class="sub">Снято в браузере с размером iPhone 390×844 (как ваш эталонный скриншот), одинаковым путём: код → число 15 → «Нотатки». 24.11.2026.</p>
+
+<h2>Список заметок</h2>
+<div class="pair">
+  <figure><figcaption>Было</figcaption><img src="list_before.jpg" alt="Список заметок до изменений"></figure>
+  <figure><figcaption>Стало</figcaption><img src="list_after.jpg" alt="Список заметок после изменений"></figure>
+</div>
+
+<h2>Открытая заметка</h2>
+<div class="pair">
+  <figure><figcaption>Было</figcaption><img src="note_before.jpg" alt="Заметка до изменений"></figure>
+  <figure><figcaption>Стало</figcaption><img src="note_after.jpg" alt="Заметка после изменений"></figure>
+</div>
+
+<h2>Сверка с эталоном (точки при ширине экрана 390)</h2>
+<table>
+  <tr><th>Расстояние</th><th>Эталон</th><th>Было</th><th>Стало</th></tr>
+  <tr><td>«Заметки» → центр поиска</td><td class="num">49</td><td class="num">61</td><td class="num">50</td></tr>
+  <tr><td>Поиск → «Закреплено»</td><td class="num">59</td><td class="num">72</td><td class="num">58</td></tr>
+  <tr><td>«Закреплено» → карточка</td><td class="num">24</td><td class="num">26</td><td class="num">26</td></tr>
+  <tr><td>Карточка → следующий раздел</td><td class="num">39</td><td class="num">51</td><td class="num">40</td></tr>
+  <tr><td>Высота строки</td><td class="num">68</td><td class="num">66</td><td class="num">66</td></tr>
+  <tr><td>Ширина «Заметки»</td><td class="num">155</td><td class="num">162</td><td class="num">154</td></tr>
+</table>
+<p class="note">Шрифт в браузере — Roboto, на iPhone будет родной SF, поэтому ширина надписей может отличаться на несколько точек.</p>
+
+<h2>Что изменилось</h2>
+<p><strong>Список</strong></p>
+<ul>
+  <li>Заголовки разделов («Закреплено», месяцы, годы) — жирные, как в оригинале.</li>
+  <li>«Заметки» 38 вместо 40; галочка у «Закреплено» меньше.</li>
+  <li>Кнопка назад — «‹ Папки» с подписью.</li>
+  <li>Год в датах — четыре цифры: «15.01.2026»; между датой и текстом увеличенный промежуток.</li>
+  <li>Подзаголовок шаблона с номером пункта: «1.Пиво», как в эталоне.</li>
+  <li>Меньше отступы между разделами и над первым разделом.</li>
+  <li>Нижняя панель полупрозрачная с размытием; «15 заметок» мелким тёмным текстом.</li>
+  <li>Убрано «потяните, чтобы обновить» — в Заметках iPhone его нет.</li>
+</ul>
+<p><strong>Открытая заметка</strong> (эталона нет — сделано по iOS с тем же увеличенным размером текста)</p>
+<ul>
+  <li>Вверху серая дата: «15 января 2026 г. в 12:41». Время стабильное для каждой заметки.</li>
+  <li>Заголовок крупный и жирный, текст крупнее.</li>
+  <li>Нумерация «1.Пиво» без пробела — как в подзаголовке списка.</li>
+  <li>Внизу панель iOS: чек-лист, камера, рисование, новая заметка.</li>
+</ul>
+<p><strong>Не видно в браузере, но важно для телефона</strong></p>
+<ul>
+  <li>Значки строки состояния на светлых экранах заметок — тёмные (иначе на Android были бы белые на белом).</li>
+  <li>Прокрутка пружинит как в iOS и на Android.</li>
+</ul>
+
+<h2>Анимация открытия и закрытия — сверка с видео</h2>
+<p class="sub">Сверху кадры видео iPhone (IMG_3240.MP4, 30 к/с), снизу приложение в те же моменты времени (кадры отрисованы во Flutter-тесте, поэтому текст в них — прямоугольники). Замедленная в 4 раза копия видео: <a href="IMG_3240_slow4x.mp4">IMG_3240_slow4x.mp4</a>.</p>
+<p><strong>Открытие</strong></p>
+<img src="anim_open_compare.jpg" alt="Открытие: видео и приложение по кадрам" style="width:100%">
+<p><strong>Закрытие</strong></p>
+<img src="anim_close_compare.jpg" alt="Закрытие: видео и приложение по кадрам" style="width:100%">
+<table>
+  <tr><th></th><th>Было</th><th>Стало (по видео)</th></tr>
+  <tr><td>Длительность открытия</td><td class="num">1,0 с</td><td class="num">0,55 с</td></tr>
+  <tr><td>Ход</td><td>плавная кривая</td><td>пружина без отскока: почти весь путь за 0,27 с, потом «доезжание»; по высоте чуть медленнее, чем по ширине</td></tr>
+  <tr><td>Длительность закрытия</td><td class="num">0,42 с</td><td class="num">0,4 с, почти равномерно; по высоте сжимается быстрее</td></tr>
+  <tr><td>Углы</td><td>становились прямыми уже в середине</td><td>скруглены до самого конца</td></tr>
+  <tr><td>Содержимое</td><td>с размытием и сжатием по вертикали</td><td>чёткое, масштаб по ширине карточки, прижато к верху</td></tr>
+  <tr><td>Смена иконки и содержимого</td><td>по времени</td><td>по размеру карточки (20–35 % пути), как на видео</td></tr>
+  <tr><td>Фон (главный экран) при открытии</td><td>размытие и лёгкое затемнение поверх, сразу сильное</td><td>иконки и док отдаляются до 90 %, всё размывается (до σ 20) и темнеет до ~35 % яркости — нарастает вместе с карточкой</td></tr>
+  <tr><td>Фон при закрытии</td><td>то же в обратную сторону</td><td>отдаление, размытие и затемнение уходят раньше, чем карточка превращается в иконку</td></tr>
+</table>
+<p><strong>Фон — замеры по полосе дока</strong> (видео / приложение)</p>
+<table>
+  <tr><th>Момент</th><th>Отдаление</th><th>Размытие, pt</th><th>Яркость, %</th></tr>
+  <tr><td>Открытие, 69 мс</td><td class="num">0,99 / 0,99</td><td class="num">2,8 / 4</td><td class="num">85 / 87</td></tr>
+  <tr><td>Открытие, 103 мс</td><td class="num">0,98 / 0,98</td><td class="num">6,3 / 6</td><td class="num">72 / 76</td></tr>
+  <tr><td>Открытие, 137 мс</td><td class="num">0,96 / 0,96</td><td class="num">8,4 / 9</td><td class="num">61 / 64</td></tr>
+  <tr><td>Открытие, 171 мс</td><td class="num">0,95 / 0,94</td><td class="num">11 / 12</td><td class="num">52 / 55</td></tr>
+  <tr><td>Закрытие, 206 мс</td><td class="num">0,90 / 0,90</td><td class="num">15 / 16</td><td class="num">56 / 57</td></tr>
+  <tr><td>Закрытие, 240 мс</td><td class="num">0,92 / 0,91</td><td class="num">11 / 12</td><td class="num">68 / 68</td></tr>
+  <tr><td>Закрытие, 274 мс</td><td class="num">0,93 / 0,93</td><td class="num">8,4 / 9</td><td class="num">79 / 80</td></tr>
+</table>
+<p class="note">Затемнения иконки при нажатии нет — оно выдавало бы, с какой иконки начат свайп.</p>
+<p class="note">Исправлено попутно: переход убирал у открытого экрана верхний отступ под строку состояния — на телефоне «‹ Папки» оказались бы под часами. Теперь отступ сохраняется (это проверяет тест). Под полностью открытым экраном размытие фона отключается, чтобы не нагружать телефон.</p>
+
+<h2>Чего пока нет по сравнению с эталоном</h2>
+<ul>
+  <li>Миниатюра фото справа у заметки (как у «Gali’s park»).</li>
+  <li>Время вместо даты у заметок «сегодня» (в эталоне у «100 продуктов» стоит «02:23»). Сейчас дата шаблонов считается от закреплённой фейковой заметки минус день — логику не трогал.</li>
+  <li>Эталона открытой заметки нет — пришлите скриншот, подгоню размеры.</li>
+</ul>
+</body>
+</html>

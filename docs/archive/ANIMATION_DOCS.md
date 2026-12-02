@@ -1,3 +1,5 @@
+> **Архив.** Описывает раннюю версию `IconScaleRoute`. Сейчас длительности и кривые другие (открытие 550 мс, закрытие 400 мс, пружина `CriticallyDampedSpringCurve`). Источник правды — `lib/icon_scale_route.dart`.
+
 # Документация по анимации IconScaleRoute
 
 ## Обзор

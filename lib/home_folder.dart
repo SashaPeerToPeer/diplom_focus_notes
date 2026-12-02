@@ -10,7 +10,7 @@ import 'home_screen.dart' show HomeMetrics, withBadge;
 
 /// Папки на главном экране, как в iOS 26/27 (Liquid Glass).
 ///
-/// Числа — из LIQUID_GLASS_SPEC.md (подбор по кадрам записи экрана
+/// Числа — из docs/LIQUID_GLASS_SPEC.md (подбор по кадрам записи экрана
 /// iPhone, экран 390×844 pt):
 /// - фон под открытой папкой: размытие σ 8,67 + матрица [_folderBg]
 ///   (яркость ×0,706 +8,7), нарастает радиусом за 0,1 с;
