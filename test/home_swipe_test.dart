@@ -117,7 +117,7 @@ void main() {
     await tester.timedDrag(find.textContaining('погоде'), const Offset(0, 200), const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('Почати показ'), findsOneWidget);
+    expect(find.text('Начать показ'), findsOneWidget);
   });
 
   testWidgets('свайп вниз по другой иконке не выходит', (tester) async {
@@ -126,7 +126,7 @@ void main() {
     await tester.timedDrag(_icon(_page1Digit1), const Offset(0, 200), const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('Почати показ'), findsNothing);
+    expect(find.text('Начать показ'), findsNothing);
     expect(find.byType(MyPageView), findsOneWidget);
   });
 

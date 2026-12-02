@@ -27,14 +27,14 @@ class WelcomeScreen extends StatelessWidget {
                     CupertinoPageRoute(builder: (_) => const LockScreen(next: MyPageView())),
                   );
                 },
-                child: const Text('Почати показ'),
+                child: const Text('Начать показ'),
               ),
               const SizedBox(height: 16),
               CupertinoButton(
                 onPressed: () => Navigator.of(context).push(
                   CupertinoPageRoute(builder: (_) => const SettingsScreen()),
                 ),
-                child: const Text('Налаштування'),
+                child: const Text('Настройки'),
               ),
               const SizedBox(height: 16),
               CupertinoButton(
@@ -46,7 +46,7 @@ class WelcomeScreen extends StatelessWidget {
               const SizedBox(height: 16),
               CupertinoButton(
                 onPressed: SystemNavigator.pop,
-                child: const Text('Вихід'),
+                child: const Text('Выход'),
               ),
             ],
           ),

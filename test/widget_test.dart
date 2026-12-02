@@ -5,6 +5,6 @@ void main() {
   testWidgets('приложение стартует с приветственного экрана', (tester) async {
     await tester.pumpWidget(const MyApp());
 
-    expect(find.text('Почати показ'), findsOneWidget);
+    expect(find.text('Начать показ'), findsOneWidget);
   });
 }

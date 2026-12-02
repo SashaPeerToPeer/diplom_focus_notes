@@ -45,10 +45,10 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
     showCupertinoDialog(
       context: context,
       builder: (_) => CupertinoAlertDialog(
-        title: const Text('Попередження'),
+        title: const Text('Внимание'),
         content: Text(
-          'У фейкових нотатках є нотатки з роком пізніше, ніж “Текущий год” ($currentYear).\n'
-              'Вони підсвічуються червоним і не показуються у списку нотаток.',
+          'Среди фейковых заметок есть заметки с годом позже, чем «Текущий год» ($currentYear).\n'
+              'Они подсвечены красным и не показываются в списке заметок.',
         ),
         actions: [
           CupertinoDialogAction(
@@ -71,7 +71,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
       context: context,
       builder: (_) {
         return _BottomPickerShell(
-          titleLeft: 'Відміна',
+          titleLeft: 'Отмена',
           titleRight: 'Готово',
           onLeft: () => Navigator.of(context).pop(),
           onRight: () async {
@@ -214,7 +214,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
 
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
-        middle: const Text("Фейкові нотатки"),
+        middle: const Text("Фейковые заметки"),
         trailing: CupertinoButton(
           padding: EdgeInsets.zero,
           minSize: 0,
@@ -222,17 +222,17 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
             final confirm = await showCupertinoDialog<bool>(
               context: context,
               builder: (_) => CupertinoAlertDialog(
-                title: const Text('Скинути фейкові нотатки?'),
-                content: const Text('Усі зміни будуть втрачені та замінені базовими нотатками.'),
+                title: const Text('Сбросить фейковые заметки?'),
+                content: const Text('Все изменения пропадут, вместо них вернутся базовые заметки.'),
                 actions: [
                   CupertinoDialogAction(
                     onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('Відміна'),
+                    child: const Text('Отмена'),
                   ),
                   CupertinoDialogAction(
                     isDestructiveAction: true,
                     onPressed: () => Navigator.of(context).pop(true),
-                    child: const Text('Скинути'),
+                    child: const Text('Сбросить'),
                   ),
                 ],
               ),
@@ -245,7 +245,7 @@ class _FakeNotesSettingsScreenState extends State<FakeNotesSettingsScreen> {
               _maybeWarnAboutFutureNotes();
             }
           },
-          child: const Text("Скинути"),
+          child: const Text("Сбросить"),
         ),
       ),
       child: Stack(
@@ -555,7 +555,7 @@ class _FakeNoteEditScreenState extends State<FakeNoteEditScreen> {
       context: context,
       builder: (_) {
         return _BottomPickerShell(
-          titleLeft: 'Відміна',
+          titleLeft: 'Отмена',
           titleRight: 'Готово',
           onLeft: () => Navigator.of(context).pop(),
           onRight: () {
@@ -660,7 +660,7 @@ class _FakeNoteEditScreenState extends State<FakeNoteEditScreen> {
 
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
-        middle: Text(widget.isNew ? "Нова нотатка" : "Редагувати"),
+        middle: Text(widget.isNew ? "Новая заметка" : "Изменить"),
         leading: CupertinoButton(
           padding: EdgeInsets.zero,
           minSize: 0,
@@ -671,7 +671,7 @@ class _FakeNoteEditScreenState extends State<FakeNoteEditScreen> {
           padding: EdgeInsets.zero,
           minSize: 0,
           onPressed: _save,
-          child: const Text("Зберегти"),
+          child: const Text("Сохранить"),
         ),
       ),
       child: SafeArea(
@@ -681,7 +681,7 @@ class _FakeNoteEditScreenState extends State<FakeNoteEditScreen> {
             children: [
               CupertinoTextField(
                 controller: titleController,
-                placeholder: "Назва (може бути порожня)",
+                placeholder: "Название (можно оставить пустым)",
                 padding: const EdgeInsets.all(12),
               ),
               const SizedBox(height: 16),
@@ -743,7 +743,7 @@ class _FakeNoteEditScreenState extends State<FakeNoteEditScreen> {
 
               CupertinoTextField(
                 controller: listController,
-                placeholder: "Текст (кожен рядок — пункт)",
+                placeholder: "Текст (каждая строка — пункт)",
                 maxLines: null,
                 padding: const EdgeInsets.all(12),
               ),
