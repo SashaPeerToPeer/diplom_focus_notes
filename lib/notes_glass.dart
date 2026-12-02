@@ -333,7 +333,7 @@ class NotesPageRoute<T> extends PageRoute<T> {
   final WidgetBuilder builder;
 
   static const Duration duration = Duration(milliseconds: 480);
-  static const Curve curve = CriticallyDampedSpringCurve(9);
+  static const Curve curve = CriticallyDampedSpringCurve(9.8); // замер push по 5 переходам: ω≈20.5 рад/с × 0,48 с
 
   @override
   Duration get transitionDuration => duration;
@@ -402,7 +402,8 @@ class NotesPageRoute<T> extends PageRoute<T> {
   static double progress(Animation<double> animation, NavigatorState? navigator) {
     final v = animation.value;
     if (v >= 1 || v <= 0 || (navigator?.userGestureInProgress ?? false)) return v;
-    return animation.status == AnimationStatus.reverse ? Curves.easeInOutCubic.transform(v) : curve.transform(v);
+    // Pop по замеру кадров: пружина ω≈17 рад/с (быстрый старт, затухание), не easeInOut.
+    return animation.status == AnimationStatus.reverse ? 1 - const CriticallyDampedSpringCurve(6.5).transform(1 - v) : curve.transform(v);
   }
 
   // Управление свайпом назад.
@@ -565,15 +566,15 @@ class _NotesMenuRoute extends PopupRoute<void> {
   String? get barrierLabel => 'Закрыть меню';
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 420);
+  Duration get transitionDuration => const Duration(milliseconds: 420);  // в записи рост меню почти мгновенный (ω≈30), перелёт ≈3 %
 
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 110); // замер: закрытие за 110 мс, easeOutQuart
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
     final size = MediaQuery.sizeOf(context);
-    const width = 254.0;
+    const width = 250.7; // замер: меню x124.3…375
     final right = size.width - anchor.right;
     return Stack(
       children: [
@@ -586,7 +587,7 @@ class _NotesMenuRoute extends PopupRoute<void> {
             builder: (context, child) {
               final v = animation.value;
               final opening = animation.status != AnimationStatus.reverse;
-              final p = opening ? const CriticallyDampedSpringCurve(7).transform(v) : Curves.easeIn.transform(v);
+              final p = opening ? const CriticallyDampedSpringCurve(12).transform(v) : 1 - Curves.easeOutQuart.transform(1 - v);
               return Opacity(
                 opacity: Curves.easeOut.transform(math.min(1, v * 2.5)),
                 child: Transform.scale(

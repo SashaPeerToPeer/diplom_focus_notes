@@ -16,25 +16,25 @@ import 'notes_glass.dart';
 // Вертикальные координаты в комментариях — от верха экрана iPhone 14
 // (строка состояния 47 pt); в коде они отсчитываются от safe area.
 // ─────────────────────────────────────────────
-const Color _bg = Color(0xFFEEEDF5);
-const Color _secondary = Color(0xFF8A8A8E);
+const Color _bg = Color(0xFFF0EFF5); // замер по кадрам 1170×2532
+const Color _secondary = Color(0xFF7F7E82); // замер: серый текст на видео темнее системного
 const Color _label = Color(0xFF000000);
 /// Текст открытой заметки мягче чёрного (≈ #323232 в кадре).
-const Color _noteText = Color(0xFF323234);
-const Color _divider = Color(0xFFE2E2E6);
-const Color _rowHighlight = Color(0xFFE3E3E8);
-const Color _chevronGrey = Color(0xFF8E8E93);
+const Color _noteText = Color(0xFF393939); // замер: текст заметки (заголовок #343434)
+const Color _divider = Color(0xFFE5E5EA);
+const Color _rowHighlight = Color(0xFFCBCAD0); // замер подсветки строки при нажатии
+const Color _chevronGrey = Color(0xFF7F7E82);
 
-const double _cardMargin = 17;
-const double _cardRadius = 24;
-const double _rowHeight = 70;
+const double _cardMargin = 16; // замер: карточка x16…374 (ширина 358)
+const double _cardRadius = 26;
+const double _rowHeight = 70.33;
 const double _textInset = 28; // от края карточки до текста
-const double _dividerRightInset = 18;
+const double _dividerRightInset = 20; // разделитель x44…354, 1 pt
 
-const double _largeTitleSize = 40;
-const double _countSize = 17;
-const double _sectionSize = 23;
-const double _rowTitleSize = 20.5;
+const double _largeTitleSize = 38.5; // подгонка Roboto под высоту SF-заглавной на кадрах
+const double _countSize = 19;
+const double _sectionSize = 24.5;
+const double _rowTitleSize = 21;
 const double _rowSubtitleSize = 17;
 
 const double _noteDateSize = 17.5;
@@ -49,12 +49,12 @@ const double _noteDateBlock = 23;
 
 // Стеклянные кнопки.
 const double _topCircle = 44; // «назад», «…»
-const double _topSideInset = 15;
+const double _topSideInset = 16;
 const double _bottomHeight = 48; // поиск, тулбар, «новая заметка»
-const double _bottomSideInset = 27;
-const double _bottomGap = 11;
-const double _detailCapsuleWidth = 114; // «поделиться» + «…»
-const double _toolbarWidth = 187; // чек-лист, скрепка, разметка
+const double _bottomSideInset = 28; // замер: нижние стеклянные элементы от краёв 28
+const double _bottomGap = 12;
+const double _detailCapsuleWidth = 112.3; // «поделиться» + «…»
+const double _toolbarWidth = 186; // чек-лист, скрепка, разметка
 
 const String _heroBack = 'notes-back';
 const String _heroTopRight = 'notes-top-right';
@@ -456,7 +456,7 @@ class _NotesScreenState extends State<NotesScreen> with SingleTickerProviderStat
                   slivers: [
                     // Большой заголовок: верх заглавной «З» — y 119.
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(_cardMargin, pad.top + 62.5, _cardMargin, 0),
+                      padding: EdgeInsets.fromLTRB(_cardMargin, pad.top + 61.5, _cardMargin, 0),
                       sliver: SliverToBoxAdapter(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,7 +698,7 @@ class _SectionView extends StatelessWidget {
     final allVanishing = section.rows.every((r) => r.vanishing);
     Widget header = Padding(
       // Между карточками: 27.5 pt до заголовка и 11.5 pt после него.
-      padding: EdgeInsets.fromLTRB(_cardMargin, first ? 21 : 27.5, 36, 11.5),
+      padding: EdgeInsets.fromLTRB(_cardMargin, first ? 17 : 27.5, 36, 9.9),
       child: Row(
         children: [
           Expanded(
@@ -857,7 +857,7 @@ class _NoteRowTileState extends State<_NoteRowTile> {
                 left: _textInset,
                 right: _dividerRightInset,
                 bottom: 0,
-                height: 0.6,
+                height: 1,
                 child: const ColoredBox(color: _divider),
               ),
           ],
