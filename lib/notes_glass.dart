@@ -366,24 +366,26 @@ class NotesPageRoute<T> extends PageRoute<T> {
         animation: animation,
         child: child,
         builder: (context, child) {
-          final linear = navigator?.userGestureInProgress ?? false;
           final v = animation.value;
           final moving = v < 1;
-          final p = !moving || linear
-              ? v
-              : (animation.status == AnimationStatus.reverse ? Curves.easeInOutCubic.transform(v) : curve.transform(v));
+          final p = progress(animation, navigator);
           final w = MediaQuery.sizeOf(context).width;
+          // Скруглены только левые углы: под ними виден экран снизу.
+          // Справа под страницей пусто (экран снизу сдвинут влево), и на
+          // прямоугольном экране (Android, браузер) скруглённые правые углы
+          // показали бы чёрные уголки — на iPhone их прячет скругление экрана.
+          const radius = BorderRadius.horizontal(left: Radius.circular(kScreenCornerRadius));
           // Дерево одинаковое и в покое, и в движении: иначе экран
           // пересоздаётся в конце перехода и теряет прокрутку и фокус.
           return Transform.translate(
             offset: Offset((1 - p) * w, 0),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(kScreenCornerRadius),
+                borderRadius: radius,
                 boxShadow: [BoxShadow(color: Color.fromRGBO(0, 0, 0, moving ? 0.12 : 0), blurRadius: 24)],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(kScreenCornerRadius),
+                borderRadius: radius,
                 clipBehavior: moving ? Clip.antiAlias : Clip.none,
                 child: child,
               ),
@@ -392,6 +394,15 @@ class NotesPageRoute<T> extends PageRoute<T> {
         },
       ),
     );
+  }
+
+  /// Положение страницы 0…1 с учётом кривой. Одно и то же для новой
+  /// страницы и экрана под ней ([CoveredParallax]) — иначе при движении
+  /// между ними открывается чёрная щель.
+  static double progress(Animation<double> animation, NavigatorState? navigator) {
+    final v = animation.value;
+    if (v >= 1 || v <= 0 || (navigator?.userGestureInProgress ?? false)) return v;
+    return animation.status == AnimationStatus.reverse ? Curves.easeInOutCubic.transform(v) : curve.transform(v);
   }
 
   // Управление свайпом назад.
@@ -500,11 +511,7 @@ class CoveredParallax extends StatelessWidget {
       builder: (context, child) {
         // Без раннего выхода: дерево не меняет форму, состояние экрана
         // (прокрутка) сохраняется.
-        final v = secondary.value;
-        final linear = route?.navigator?.userGestureInProgress ?? false;
-        final p = linear || secondary.status == AnimationStatus.reverse
-            ? v
-            : NotesPageRoute.curve.transform(v);
+        final p = NotesPageRoute.progress(secondary, route?.navigator);
         final w = MediaQuery.sizeOf(context).width;
         return Transform.translate(
           offset: Offset(-0.25 * w * p, 0),

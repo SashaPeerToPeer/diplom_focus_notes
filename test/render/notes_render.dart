@@ -107,8 +107,21 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
     await shot(tester, 'open_mid');
+    // Конец перехода: страница почти на месте — углы не должны быть чёрными.
+    await tester.pump(const Duration(milliseconds: 230));
+    await shot(tester, 'open_end');
     await tester.pumpAndSettle();
     await shot(tester, 'detail');
+    // Закрытие кнопкой «назад»: середина и конец.
+    await tester.tapAt(const Offset(37, 47 + 22));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 190));
+    await shot(tester, 'back_mid');
+    await tester.pump(const Duration(milliseconds: 150));
+    await shot(tester, 'back_end');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('100 продуктов'));
+    await tester.pumpAndSettle();
     await tester.drag(find.textContaining('1.Пиво'), const Offset(0, 100));
     await tester.pumpAndSettle();
     await shot(tester, 'detail_date');
